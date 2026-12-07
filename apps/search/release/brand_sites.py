@@ -66,7 +66,7 @@ def build(nsi: str, p856: str, dst: str) -> int:
     for qid, names in items(nsi):
         if qid not in sites:
             continue
-        for full in names:
+        for full in sorted(names):   # a set: its order moved with PYTHONHASHSEED and so did the shown name (two builds, 16 names differed)
             for name in name_forms(full):
                 if name.isascii() and MIN_KEY <= len(norm_key(name)) <= MAX_KEY:
                     owners.setdefault(norm_key(name), {}).setdefault(qid, name)

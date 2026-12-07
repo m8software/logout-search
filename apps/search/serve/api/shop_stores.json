@@ -735,8 +735,9 @@
    "depts": [
     "music"
    ],
-   "on": false,
-   "src": "the sister site Guitar Center's form; the list's form searched for the literal text 'guitar%20strings' (owner 2026-11-13)"
+   "on": true,
+   "src": "the sister site Guitar Center's form; the list's form searched for the literal text 'guitar%20strings' (owner 2026-11-13)",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "shoprite",
@@ -747,8 +748,9 @@
     "groceries",
     "household"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "stopandshop",
@@ -771,8 +773,9 @@
     "groceries",
     "household"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "safeway",
@@ -783,8 +786,9 @@
     "groceries",
     "household"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "aldi",
@@ -795,7 +799,8 @@
     "groceries"
    ],
    "on": false,
-   "src": "a guess, not from the list: check it"
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24: wrong"
   },
   {
    "id": "traderjoes",
@@ -805,8 +810,9 @@
    "depts": [
     "groceries"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "wholefoods",
@@ -816,8 +822,9 @@
    "depts": [
     "groceries"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "dollargeneral",
@@ -829,7 +836,8 @@
     "party"
    ],
    "on": false,
-   "src": "a guess, not from the list: check it"
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24: wrong"
   },
   {
    "id": "dollartree",
@@ -841,8 +849,9 @@
     "party",
     "crafts"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "fivebelow",
@@ -853,8 +862,9 @@
     "party",
     "toys"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "partycity",
@@ -864,8 +874,9 @@
    "depts": [
     "party"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "ulta",
@@ -876,7 +887,8 @@
     "beauty"
    ],
    "on": false,
-   "src": "a guess, not from the list: check it"
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24: wrong"
   },
   {
    "id": "dicks",
@@ -887,8 +899,9 @@
     "sports",
     "outdoors"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "academy",
@@ -900,7 +913,8 @@
     "outdoors"
    ],
    "on": false,
-   "src": "a guess, not from the list: check it"
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24: wrong"
   },
   {
    "id": "basspro",
@@ -911,7 +925,8 @@
     "outdoors"
    ],
    "on": false,
-   "src": "a guess, not from the list: check it"
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24: wrong"
   },
   {
    "id": "advanceauto",
@@ -921,9 +936,10 @@
    "depts": [
     "auto"
    ],
-   "on": false,
+   "on": true,
    "src": "a guess, not from the list: check it",
-   "site": "advanceautoparts.com"
+   "site": "advanceautoparts.com",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "napa",
@@ -934,7 +950,8 @@
     "auto"
    ],
    "on": false,
-   "src": "a guess, not from the list: check it"
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24: wrong"
   },
   {
    "id": "hobbylobby",
@@ -946,8 +963,9 @@
     "party",
     "home"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "blick",
@@ -970,8 +988,9 @@
     "home",
     "kitchen"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "marshalls",
@@ -983,8 +1002,9 @@
     "home",
     "kitchen"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "jcpenney",
@@ -997,8 +1017,9 @@
     "jewelry",
     "baby"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "pcrichard",
@@ -1021,8 +1042,9 @@
     "baby",
     "clothing"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "kay",
@@ -1032,8 +1054,9 @@
    "depts": [
     "jewelry"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "containerstore",
@@ -1044,8 +1067,9 @@
     "home",
     "kitchen"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "surlatable",
@@ -1055,8 +1079,9 @@
    "depts": [
     "kitchen"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   },
   {
    "id": "webstaurant",
@@ -1066,8 +1091,9 @@
    "depts": [
     "kitchen"
    ],
-   "on": false,
-   "src": "a guess, not from the list: check it"
+   "on": true,
+   "src": "a guess, not from the list: check it",
+   "checked": "owner 2026-11-24"
   }
  ],
  "others": [
@@ -1170,28 +1196,6 @@
    "checked": "owner 2026-11-13"
   }
  ],
- "near": {
-  "groceries": "grocery stores near me",
-  "household": "supermarkets near me",
-  "health": "pharmacies near me",
-  "beauty": "pharmacies near me",
-  "baby": "department stores near me",
-  "toys": "toy stores near me",
-  "party": "dollar stores near me",
-  "clothing": "clothing stores near me",
-  "jewelry": "jewelry stores near me",
-  "home": "furniture stores near me",
-  "kitchen": "department stores near me",
-  "appliances": "hardware stores near me",
-  "tools": "hardware stores near me",
-  "garden": "hardware stores near me",
-  "electronics": "electronics stores near me",
-  "videogames": "electronics stores near me",
-  "books": "bookstores near me",
-  "sports": "sporting goods stores near me",
-  "outdoors": "sporting goods stores near me",
-  "pets": "pet stores near me"
- },
  "brands": [
   {
    "brand": "ryobi",
@@ -1201,7 +1205,7 @@
     "homedepot"
    ],
    "dept": "tools",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1213,7 +1217,7 @@
     "homedepot"
    ],
    "dept": "tools",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1232,7 +1236,7 @@
     "auto",
     "outdoors"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1244,7 +1248,7 @@
     "homedepot"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1256,7 +1260,7 @@
     "homedepot"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1268,7 +1272,7 @@
     "homedepot"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1280,7 +1284,7 @@
     "homedepot"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1292,7 +1296,7 @@
     "homedepot"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1304,7 +1308,7 @@
     "homedepot"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1319,7 +1323,7 @@
    "depts": [
     "home"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1331,7 +1335,7 @@
     "homedepot"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1343,7 +1347,7 @@
     "homedepot"
    ],
    "dept": "garden",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1355,7 +1359,7 @@
     "homedepot"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1371,7 +1375,7 @@
     "home",
     "tools"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1383,7 +1387,7 @@
     "lowes"
    ],
    "dept": "tools",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1395,7 +1399,7 @@
     "lowes"
    ],
    "dept": "tools",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1409,7 +1413,7 @@
     "lowes"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1421,7 +1425,7 @@
     "lowes"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1433,7 +1437,7 @@
     "lowes"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1445,7 +1449,7 @@
     "lowes"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1457,7 +1461,7 @@
     "lowes"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1469,7 +1473,7 @@
     "lowes"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1481,7 +1485,7 @@
     "lowes"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1493,7 +1497,7 @@
     "lowes"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1508,7 +1512,7 @@
    "depts": [
     "home"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1524,7 +1528,7 @@
     "tools",
     "auto"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1539,7 +1543,7 @@
    "depts": [
     "tools"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1554,7 +1558,7 @@
    "depts": [
     "tools"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1571,7 +1575,7 @@
     "auto",
     "outdoors"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1583,7 +1587,7 @@
     "harborfreight"
    ],
    "dept": "tools",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1595,7 +1599,7 @@
     "harborfreight"
    ],
    "dept": "tools",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1611,7 +1615,7 @@
     "auto",
     "tools"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1623,7 +1627,7 @@
     "harborfreight"
    ],
    "dept": "auto",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1635,7 +1639,7 @@
     "harborfreight"
    ],
    "dept": "tools",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1647,7 +1651,7 @@
     "walmart"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1659,7 +1663,7 @@
     "walmart"
    ],
    "dept": "health",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1671,7 +1675,7 @@
     "walmart"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1683,7 +1687,7 @@
     "walmart"
    ],
    "dept": "baby",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1695,7 +1699,7 @@
     "walmart"
    ],
    "dept": "outdoors",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1709,7 +1713,7 @@
     "walmart"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1724,7 +1728,7 @@
    "depts": [
     "electronics"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1736,7 +1740,7 @@
     "walmart"
    ],
    "dept": "tools",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1748,7 +1752,7 @@
     "walmart"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1760,7 +1764,7 @@
     "walmart"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1772,7 +1776,7 @@
     "walmart"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1784,7 +1788,7 @@
     "walmart"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1796,7 +1800,7 @@
     "walmart"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1808,7 +1812,7 @@
     "walmart"
    ],
    "dept": "health",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1826,7 +1830,7 @@
     "kitchen",
     "home"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1840,7 +1844,7 @@
     "target"
    ],
    "dept": "household",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1854,7 +1858,7 @@
     "target"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1870,7 +1874,7 @@
     "home",
     "kitchen"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1884,7 +1888,7 @@
     "target"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1896,7 +1900,7 @@
     "target"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1908,7 +1912,7 @@
     "target"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1920,7 +1924,7 @@
     "target"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1932,7 +1936,7 @@
     "target"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1946,7 +1950,7 @@
     "target"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1958,7 +1962,7 @@
     "target"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1970,7 +1974,7 @@
     "target"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1985,7 +1989,7 @@
    "depts": [
     "clothing"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -1999,7 +2003,7 @@
     "target"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2011,7 +2015,7 @@
     "target"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2023,7 +2027,7 @@
     "target"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2035,7 +2039,7 @@
     "target"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2047,7 +2051,7 @@
     "target"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2061,7 +2065,7 @@
     "costco"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2073,7 +2077,7 @@
     "samsclub"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2085,7 +2089,7 @@
     "bestbuy"
    ],
    "dept": "electronics",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2097,7 +2101,7 @@
     "bestbuy"
    ],
    "dept": "electronics",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2109,7 +2113,7 @@
     "bestbuy"
    ],
    "dept": "electronics",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2121,7 +2125,7 @@
     "kroger"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2133,7 +2137,7 @@
     "kroger"
    ],
    "dept": "groceries",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2149,7 +2153,7 @@
     "clothing",
     "home"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2163,7 +2167,7 @@
     "kohls"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2175,7 +2179,7 @@
     "kohls"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2187,7 +2191,7 @@
     "kohls"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2199,7 +2203,7 @@
     "macys"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2211,7 +2215,7 @@
     "macys"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2226,7 +2230,7 @@
    "depts": [
     "clothing"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2238,7 +2242,7 @@
     "macys"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2253,7 +2257,7 @@
    "depts": [
     "home"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2265,7 +2269,7 @@
     "macys"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2277,7 +2281,7 @@
     "menards"
    ],
    "dept": "tools",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2289,7 +2293,7 @@
     "tractorsupply"
    ],
    "dept": "pets",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2301,7 +2305,7 @@
     "tractorsupply"
    ],
    "dept": "garden",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2318,7 +2322,7 @@
     "tools",
     "outdoors"
    ],
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2330,7 +2334,7 @@
     "tractorsupply"
    ],
    "dept": "garden",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2342,7 +2346,7 @@
     "officedepot"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2354,7 +2358,7 @@
     "officedepot"
    ],
    "dept": "electronics",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2366,7 +2370,7 @@
     "amazon"
    ],
    "dept": "household",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2378,7 +2382,7 @@
     "amazon"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2390,7 +2394,7 @@
     "amazon"
    ],
    "dept": "electronics",
-   "on": true,
+   "on": false,
    "src": "the retailer's own or exclusive brand (public knowledge); not yet checked by the owner",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2402,7 +2406,7 @@
     "wayfair"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "Wikidata owner P127 (shop-brand-candidates.py, 2026-11-13)",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2416,7 +2420,7 @@
     "wayfair"
    ],
    "dept": "home",
-   "on": true,
+   "on": false,
    "src": "Wikidata owner P127 (shop-brand-candidates.py, 2026-11-13)",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2432,7 +2436,7 @@
     "electronics",
     "home"
    ],
-   "on": true,
+   "on": false,
    "src": "Wikidata owner P127 (shop-brand-candidates.py, 2026-11-13)",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2444,7 +2448,7 @@
     "walmart"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "Wikipedia opening says it is sold exclusively at the store (shop-brand-candidates.py, 2026-11-13)",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2456,7 +2460,7 @@
     "kohls"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "Wikipedia opening says it is sold exclusively at the store (shop-brand-candidates.py, 2026-11-13)",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2468,7 +2472,7 @@
     "kohls"
    ],
    "dept": "clothing",
-   "on": true,
+   "on": false,
    "src": "Wikipedia opening says it is sold exclusively at the store (shop-brand-candidates.py, 2026-11-13)",
    "checked": "claude draft 2026-11-13, owner to review"
   },
@@ -2483,10 +2487,194 @@
    "depts": [
     "clothing"
    ],
-   "on": true,
+   "on": false,
    "src": "Wikipedia opening says it is sold exclusively at the store (shop-brand-candidates.py, 2026-11-13)",
    "checked": "claude draft 2026-11-13, owner to review"
   }
  ],
- "_brands": "Brands a store sells as its own or exclusively (owner 2026-11-13: 'ryobi': Home Depot never in the upper stores). A search that contains the brand (whole words) gets that store first among the buttons, small line 'sells <brand>', and its nearest shop first in Near you. dept = the department used when the sorter has not labelled the name; depts = only inside these departments (an ambiguous word such as 'predator'); stores = at most two, and each must be on in 'stores'. on=false switches an entry off. Mined candidates are never added here by a program: apps/search/tools/shop-brand-candidates.py writes a file for a person to read."
+ "_brands": "Brands a store sells as its own or exclusively (owner 2026-11-13: 'ryobi': Home Depot never in the upper stores). A search that contains the brand (whole words) gets that store first among the buttons, small line 'sells <brand>', and its nearest shop first in Near you. dept = the department used when the sorter has not labelled the name; depts = only inside these departments (an ambiguous word such as 'predator'); stores = at most two, and each must be on in 'stores'. on=false switches an entry off. Mined candidates are never added here by a program: apps/search/tools/shop-brand-candidates.py writes a file for a person to read.",
+ "departments": [
+  {
+   "id": "groceries",
+   "label": "Groceries",
+   "kinds": "shop=supermarket,shop=grocery,shop=convenience,shop=farm,amenity=marketplace,shop=greengrocer,shop=bakery,shop=butcher",
+   "near": "grocery stores near me",
+   "term": "olive oil"
+  },
+  {
+   "id": "household",
+   "label": "Household supplies",
+   "kinds": "shop=supermarket,shop=convenience,shop=variety_store,shop=chemist",
+   "near": "supermarkets near me",
+   "term": "paper towels"
+  },
+  {
+   "id": "health",
+   "label": "Health",
+   "kinds": "amenity=pharmacy,shop=chemist,shop=medical_supply,shop=optician",
+   "near": "pharmacies near me",
+   "term": "ibuprofen"
+  },
+  {
+   "id": "beauty",
+   "label": "Beauty and personal care",
+   "kinds": "shop=cosmetics,shop=beauty,shop=chemist,shop=perfumery,shop=hairdresser_supply",
+   "near": "pharmacies near me",
+   "term": "shampoo"
+  },
+  {
+   "id": "baby",
+   "label": "Baby",
+   "kinds": "shop=baby_goods",
+   "near": "department stores near me",
+   "term": "diapers"
+  },
+  {
+   "id": "toys",
+   "label": "Toys and games",
+   "kinds": "shop=toys,shop=games",
+   "near": "toy stores near me",
+   "term": "lego"
+  },
+  {
+   "id": "party",
+   "label": "Party and seasonal",
+   "kinds": "shop=party,shop=variety_store",
+   "near": "dollar stores near me",
+   "term": "balloons"
+  },
+  {
+   "id": "clothing",
+   "label": "Clothing and shoes",
+   "kinds": "shop=clothes,shop=shoes,shop=bag,shop=second_hand,shop=charity",
+   "near": "clothing stores near me",
+   "term": "rain jacket"
+  },
+  {
+   "id": "jewelry",
+   "label": "Jewellery and watches",
+   "kinds": "shop=jewelry,shop=watches",
+   "near": "jewelry stores near me",
+   "term": "silver necklace"
+  },
+  {
+   "id": "home",
+   "label": "Furniture and decor",
+   "kinds": "shop=furniture,shop=bed,shop=interior_decoration,shop=houseware,shop=department_store",
+   "near": "furniture stores near me",
+   "term": "floor lamp"
+  },
+  {
+   "id": "kitchen",
+   "label": "Kitchen and dining",
+   "kinds": "shop=kitchen,shop=houseware,shop=department_store",
+   "near": "department stores near me",
+   "term": "air fryer"
+  },
+  {
+   "id": "appliances",
+   "label": "Appliances",
+   "kinds": "shop=appliance,shop=electronics",
+   "near": "hardware stores near me",
+   "term": "vacuum cleaner"
+  },
+  {
+   "id": "tools",
+   "label": "Tools and hardware",
+   "kinds": "shop=hardware,shop=doityourself,shop=paint,craft=tool_repair",
+   "near": "hardware stores near me",
+   "term": "cordless drill"
+  },
+  {
+   "id": "garden",
+   "label": "Garden and patio",
+   "kinds": "shop=garden_centre,shop=florist,shop=agrarian",
+   "near": "hardware stores near me",
+   "term": "garden hose"
+  },
+  {
+   "id": "electronics",
+   "label": "Electronics",
+   "kinds": "shop=electronics,shop=computer,shop=mobile_phone,shop=hifi",
+   "near": "electronics stores near me",
+   "term": "usb c cable"
+  },
+  {
+   "id": "videogames",
+   "label": "Video games",
+   "kinds": "shop=video_games,shop=games",
+   "near": "electronics stores near me",
+   "term": "mario kart"
+  },
+  {
+   "id": "books",
+   "label": "Books",
+   "kinds": "shop=books,amenity=library",
+   "near": "bookstores near me",
+   "term": "the hobbit"
+  },
+  {
+   "id": "music",
+   "label": "Music and instruments",
+   "kinds": "shop=musical_instrument,shop=music",
+   "near": "",
+   "term": "guitar strings"
+  },
+  {
+   "id": "office",
+   "label": "Office and school",
+   "kinds": "shop=stationery,shop=copyshop",
+   "near": "",
+   "term": "printer paper"
+  },
+  {
+   "id": "crafts",
+   "label": "Arts, crafts and sewing",
+   "kinds": "shop=craft,shop=art,shop=fabric,shop=sewing",
+   "near": "",
+   "term": "acrylic paint"
+  },
+  {
+   "id": "sports",
+   "label": "Sports and fitness",
+   "kinds": "shop=sports",
+   "near": "sporting goods stores near me",
+   "term": "yoga mat"
+  },
+  {
+   "id": "outdoors",
+   "label": "Outdoors",
+   "kinds": "shop=outdoor,shop=bicycle,shop=fishing,shop=hunting",
+   "near": "sporting goods stores near me",
+   "term": "camping tent"
+  },
+  {
+   "id": "auto",
+   "label": "Automotive",
+   "kinds": "shop=car_parts,shop=tyres,shop=car_repair,shop=motorcycle",
+   "near": "",
+   "term": "wiper blades"
+  },
+  {
+   "id": "pets",
+   "label": "Pets",
+   "kinds": "shop=pet,amenity=veterinary",
+   "near": "pet stores near me",
+   "term": "dog food"
+  },
+  {
+   "id": "general",
+   "label": "Other things you buy",
+   "kinds": "shop=department_store,shop=variety_store,shop=general",
+   "near": "",
+   "term": "gift card"
+  },
+  {
+   "id": "none",
+   "label": "Not something you buy",
+   "kinds": "",
+   "near": "",
+   "term": ""
+  }
+ ]
 }

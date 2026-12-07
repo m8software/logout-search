@@ -144,11 +144,13 @@ def internal_errors(rel: str, listed) -> list:
     return errs
 
 
-def check_release(rel: str, pubkey: str = None, hashes: bool = False, tranco_free: bool = False) -> list:
+def check_release(rel: str, pubkey: str = None, hashes: bool = False, tranco_free: bool = False, fp32_reranker: bool = False) -> list:
     """The refusals above. tranco_free=True (release_v1.py check --tranco-free, the publish gate of G3 D2) also
     refuses a signals.bin with no site.own_rank or with any field named for, sourced from, licensed as or noted
     as Tranco-derived, and any internal word in what the release says about itself (internal_errors). The default accepts
-    all of these, so a release already in the field still applies."""
+    all of these, so a release already in the field still applies. fp32_reranker=True (assemble.py's own check of what it
+    just built) also demands models/<dir>/model.onnx and refuses a listed model_int8.onnx; clients never pass it: an
+    update walks the chain hop by hop through releases that hold only the old int8 file, and each hop is checked."""
     errs = []
     try:
         body = open(os.path.join(rel, "manifest.json"), "rb").read()
@@ -181,7 +183,11 @@ def check_release(rel: str, pubkey: str = None, hashes: bool = False, tranco_fre
             if f"{d}/tokenizer.json" not in listed:
                 errs.append(f"{d}/tokenizer.json: the manifest declares a reranker but does not list it")
             if f"{d}/model_int8.onnx" not in listed and f"{d}/model.onnx" not in listed:
-                errs.append(f"{d}/model_int8.onnx: the manifest declares a reranker but lists no model file")
+                errs.append(f"{d}/model.onnx: the manifest declares a reranker but lists no model file")
+            if fp32_reranker and f"{d}/model.onnx" not in listed:
+                errs.append(f"{d}/model.onnx: the manifest lists no model.onnx (the fp32 reranker)")
+            if fp32_reranker and f"{d}/model_int8.onnx" in listed:
+                errs.append(f"{d}/model_int8.onnx: the release still ships the int8 reranker; the engine loads model.onnx only")
     for path in listed:
         if not path.endswith(".sqlite"):
             continue

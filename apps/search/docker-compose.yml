@@ -110,7 +110,7 @@ services:
       SEARCH_LOOKUP_BACKEND: release
       SEARCH_RELEASE_DIR: /rel
       # rc15 (2026-11-14, owner: "rc15. newest engine"). Back to rc14: SEARCH_RELEASE_ID and the two volumes.
-      SEARCH_RELEASE_ID: proto-20261108-rc15
+      SEARCH_RELEASE_ID: ${SEARCH_RELEASE_ID:?set in .env by fleet.py render indexhost}
       SEARCH_WIKI_BACKEND: tantivy-release
       SEARCH_WEB_BACKEND: tantivy-release
       SEARCH_SEM_BACKEND: ivf
@@ -121,6 +121,7 @@ services:
       # The same day it was re-quantized per channel (Fable found the first int8 file kept 0.73 correlation with
       # st1 itself): check-set AUC 0.883 -> 0.995, faster. The first file stays as ce-st1 / rerank-st1 for rollback.
       # 2026-11-08: government tasks reranked by the release's turbo (help@1 45.5 -> 57.0); others by st1.
+      # (2026-11-24): /ce holds the fp32 model.onnx + tokenizer.json, nothing else loads; the engine has no model_int8.onnx fallback.
       SEARCH_CE_DIR: /ce
       # st3 (our fine-tune of jina-reranker-v1-turbo-en; the model rc15 ships) for the list and the government
       # tasks alike: what both machines run (read from the live files 2026-11-11). Back: the st1-pc folder and SEARCH_CE_GOV_DIR /rel/models/rerank-turbo.
@@ -166,13 +167,13 @@ services:
       SEARCH_SE_INDEX: /se/se-howto.sqlite    # Stack Exchange how-to index: answer excerpts for how-to searches (tools/se-howto.py, ADR-081; Clef how-to 1.68 -> 3.20, 2026-11-11)
     volumes:
       - ./news-store:/news
-      - ./release-data/rc15:/rel:ro
+      - ${SEARCH_RELEASE_VOLUME:?set in .env by fleet.py render indexhost}:/rel:ro
       - ./result-store:/store
       - /mnt/nas/logout/search/sitenav:/sitenav:ro
       - /mnt/nas/logout/search/cardlinks:/cardlinks:ro
       - /mnt/nas/logout/search/wikilinks:/wikilinks:ro
       - /mnt/nas/logout/search/se:/se:ro
-      - /mnt/nas/logout/search/ce-st3:/ce:ro
+      - /mnt/nas/logout/search/ce-st3-fp32:/ce:ro
     ports:
       - "${SEARCH_API_BIND:-127.0.0.1}:8090:8090"
     mem_limit: 4g     # rc5 acceptance 2026-10-08: 2.6 GB of its own under a 4 GB limit, the rest file cache. Before (Postgres engine): 1g, 2026-09-26: 512m OOM-killed it twice under 4 concurrent collectors (~500 MiB); 332 MiB steady with the cross-encoder (204 before it pool + workers)
@@ -205,7 +206,7 @@ services:
       WARM_NEWS_DB: /news/news.sqlite
       WARM_TREND: "1"
     volumes:
-      - ./release-data/rc15:/rel:ro
+      - ${SEARCH_RELEASE_VOLUME:?set in .env by fleet.py render indexhost}:/rel:ro
       - ./news-store:/news
     command: ["python", "/app/warm.py"]
     mem_limit: 512m

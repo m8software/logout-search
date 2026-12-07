@@ -1,5 +1,5 @@
 -- Simulated 2% text month (T5 delta measurement) — THROWAWAY CLONE ONLY (export.py profile
--- refuses any other host; run-proto.sh snapshots the clone first and rolls it back after).
+-- refuses any other host; the old export prototype snapshotted the clone first and rolled it back after).
 -- 2% of articles get new lead text, 0.2% are renamed, 0.2% deleted, 0.2% new. month_changes
 -- lists every touched page_id for the Tantivy delta (release_v1.py tvmonth).
 DO $$ DECLARE r record; BEGIN

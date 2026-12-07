@@ -5,10 +5,18 @@
 # toolchains first (its own commands, nothing downloaded).
 name: regress-linux
 
+# THE GATE: release.yml calls this workflow (workflow_call, from_artifact: true) on the files it just BUILT, before a
+# GitHub release exists; the release is created only when it passes. By hand or from a lintest-* tag it tests a published release.
 on:
-  workflow_run:
-    workflows: [release]
-    types: [completed]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      from_artifact:
+        description: "take the built files from the run's release-dist artifact instead of a published release"
+        type: boolean
+        default: false
   push:
     tags: ["lintest-*"]              # the same run from a tag: lintest-v0.4.40 tests v0.4.40 (for a caller without the Actions button)
   workflow_dispatch:
@@ -23,18 +31,18 @@ permissions:
 
 jobs:
   linux:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
-      TAG: ${{ inputs.tag || github.event.workflow_run.head_branch || github.ref_name }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+      FROM_ARTIFACT: ${{ inputs.from_artifact }}
       LOGOUT_SEARCH_HOME: ${{ github.workspace }}/../logout-search-home
     steps:
       - name: The tag under test
         run: echo "TAG=${TAG#lintest-}" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -45,13 +53,23 @@ jobs:
           df -h / | tail -1
           free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
           [ "$free" -ge 40 ] || { echo "::error::only ${free} GB free, need 40"; exit 1; }
+      - name: The built files (before any release exists)
+        if: ${{ inputs.from_artifact }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: built
       - name: Install the release's Linux bundle and set it up (what install.sh does, for this tag)
         run: |
           mkdir -p logs
           N=logout-search-linux-x86_64
-          U="https://github.com/${{ github.repository }}/releases/download/$TAG"
-          curl -fL --retry 3 -sS -o "$N.tar.gz" "$U/$N.tar.gz"
-          curl -fsSL --retry 3 -o SHA256SUMS "$U/SHA256SUMS"
+          if [ "$FROM_ARTIFACT" = "true" ]; then
+            cp "built/$N.tar.gz" built/SHA256SUMS .              # the files release.yml just built and summed: nothing is published yet
+          else
+            U="https://github.com/${{ github.repository }}/releases/download/$TAG"
+            curl -fL --retry 3 -sS -o "$N.tar.gz" "$U/$N.tar.gz"
+            curl -fsSL --retry 3 -o SHA256SUMS "$U/SHA256SUMS"
+          fi
           want=$(grep " $N.tar.gz\$" SHA256SUMS | cut -d' ' -f1); have=$(sha256sum "$N.tar.gz" | cut -d' ' -f1)
           [ -n "$want" ] && [ "$want" = "$have" ] || { echo "::error::SHA-256 $have is not the published $want"; exit 1; }
           mkdir -p "$LOGOUT_SEARCH_HOME/app"
@@ -69,6 +87,13 @@ jobs:
           pgrep -f "logout-search setup" >/dev/null && echo "::warning::setup still running after 30 minutes"
           tail -8 logs/setup.txt
           curl -fs http://127.0.0.1:8090/readyz
+      - name: A data update and an answers update, through the built program
+        run: |
+          # the same three calls the Windows twin makes: the update tool starts, the data update check and the answers update finish
+          exe="$LOGOUT_SEARCH_HOME/app/logout-search"; data="$LOGOUT_SEARCH_HOME/data"
+          "$exe" _update-apply status "$data" 2>&1 | tee logs/update-apply-status.txt
+          "$exe" update --dest "$data" --source hf:logoutsearch/logout-search --pubkey "$data/state/release-key.pem" --check --channel beta 2>&1 | tee logs/update-check.txt
+          "$exe" lists update --dest "$data" --channel beta 2>&1 | tee logs/lists-update.txt
       - name: Regression suite
         run: |
           pid=$(pgrep -f "logout-search engine" | head -1 || true)

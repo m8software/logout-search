@@ -587,12 +587,23 @@ class ReleaseLookups:
         """SEM_IVF_DOCS_SQL: (page_id, title, lead) for the IVF hits, from the registry and the cards."""
         import numpy as np
         pids, docs = self.pid_map()
+        ids = p["ids"]
+        if not len(ids):
+            return []
+        # ONE searchsorted over all the hits, in the array's own dtype. A Python int (or an int64 array) against the int32 map makes numpy
+        # cast the whole 6.8 M-entry map to int64 on EVERY call (10.5 ms, 54 MB of memory traffic, measured): five hits cost 52 ms of an
+        # answer's ~130 ms CPU (py-spy). A page id outside int32 cannot be in the map and is dropped before the cast.
+        want = np.asarray(ids, dtype=np.int64)
+        fits = (want >= np.iinfo(pids.dtype).min) & (want <= np.iinfo(pids.dtype).max)
+        n = len(pids)
+        if not n:
+            return []
+        want_t = want.astype(pids.dtype)
+        at = np.minimum(np.searchsorted(pids, want_t), n - 1)   # a miss past the end is rejected by the equality below
+        hit = fits & (pids[at] == want_t)
         out = []
-        for pid in p["ids"]:
-            i = int(np.searchsorted(pids, pid))
-            if i < len(pids) and pids[i] == pid:
-                d = int(docs[i])
-                out.append((pid, self.title(d), self.card(d).get("l")))
+        for pid, d in zip([x for x, f in zip(ids, hit.tolist()) if f], docs[at[hit]].tolist()):
+            out.append((pid, self.title(d), self.card(d).get("l")))
         return out
 
     def card(self, d) -> dict:

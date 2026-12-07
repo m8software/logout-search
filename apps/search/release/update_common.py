@@ -1,7 +1,7 @@
 """Shared by update_pkg.py (builds a monthly update package) and update_apply.py (applies it).
 
 Spec: docs/internal/SEARCH-UPDATE-PACKAGE.md. Everything here is deterministic: the same inputs give
-the same bytes (no timestamps, sorted keys, one zstd thread).
+the same bytes (no timestamps, sorted keys; the zstd output does not depend on its thread count).
 
   sha256_file, zst_compress/zst_decompress      the file hash and the zstd command (the repo already needs it)
   sqlite_content_sha256(path)                   the LOGICAL hash of a SQLite file: schema + every row, FTS5 and
@@ -79,9 +79,12 @@ def sha256_bytes(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def zst_compress(src: str, dst: str, level: int = 19) -> int:
-    """src -> dst.zst with the zstd command, one thread (deterministic). Returns the compressed size."""
-    r = subprocess.run(["zstd", "-q", f"-{level}", "-T1", "-f", "-o", dst, src], capture_output=True)
+def zst_compress(src: str, dst: str, level: int = 19, threads: int = 0) -> int:
+    """src -> dst.zst with the zstd command. Returns the compressed size. `threads` 0 = every core (zstd -T0). The bytes do not depend on the
+    thread count: -T1, -T2, -T0 and -T6 gave the same file at levels 10 and 19 on a 162 MiB input (zstd 1.5.7, measured 2026-11-26), so a
+    package stays a pure function of its inputs. The output is ONE frame with the default window (no --long: 8 MiB at both levels), which is what
+    every reader here (the zstd command, Python 3.14's compression.zstd, the zstandard package) decodes without being told a window."""
+    r = subprocess.run(["zstd", "-q", f"-{level}", f"-T{int(threads)}", "-f", "-o", dst, src], capture_output=True)
     if r.returncode:
         raise UpdateError(f"zstd failed on {src}: {r.stderr.decode()[:200]}")
     return os.path.getsize(dst)
@@ -457,6 +460,104 @@ def ship_whole_for_cost(est_s: float, whole_z: int, diff_z: int, limit_s: float 
     return est_s > limit_s and whole_z <= factor * diff_z
 
 
+# The compressed whole file is never smaller than its raw size / WHOLE_MAX_RATIO (zstd -19 on SQLite tables measured 3x to 8x; 100x is a wide
+# margin, a stated bound and not a measurement of every file we will ever ship). It lets the build skip compressing a whole file that cannot change a decision.
+WHOLE_MAX_RATIO = 100.0
+
+
+def whole_skippable(diff_z: int, est_s: float, file_bytes: int, rows_threshold: float, limit_s: float = None, factor: float = None,
+                    max_ratio: float = None) -> bool:
+    """True when neither "ship whole" rule of update_pkg.build can fire whatever the zstd'd whole file turns out to be, given only that it is
+    at least file_bytes / max_ratio: so the file need not be compressed to find out. Rule 1: diff_z > rows_threshold * whole_z. Rule 2:
+    ship_whole_for_cost (est_s over the limit AND whole_z <= factor * diff_z). Each is possible only for the smallest allowed whole_z."""
+    limit_s = APPLY_LIMIT_S if limit_s is None else limit_s
+    factor = WHOLE_MAX_FACTOR if factor is None else factor
+    low = file_bytes / (WHOLE_MAX_RATIO if max_ratio is None else max_ratio)
+    rule1 = diff_z > rows_threshold * low
+    rule2 = est_s > limit_s and low <= factor * diff_z
+    return not (rule1 or rule2)
+
+
+# ------------------------------------------------------------------ remembering hashes ( 2.3)
+# A 19 GB release was hashed again and again: by verify_release, by the self-test, by the manifest writer. A file is remembered by its stat key
+# (device, inode, size, mtime_ns): a hard link of yesterday's file is the same key, so an unchanged file is never read twice, and a file
+# written since has a new key and is hashed. An entry is only believed when ALL four match; nothing here proves a file nobody touched
+# through the filesystem's own timestamps (the trust the build pipeline's .hashes.json also places in size + mtime).
+# `content` maps a file's sha256 to its sqlite_content_sha256: that hash is a pure function of the file's bytes, so a yesterday's answer is
+# today's whenever the file's sha256 is the same, and a stale or foreign entry can never be picked up (the key is the bytes).
+HASH_CACHE_FORMAT = "logout-hashcache/1"
+CONTENT_HASH_ALGO = "sqlite-content/1"           # change it when sqlite_content_sha256 changes what it hashes: every remembered content hash is dropped
+
+
+class HashCache:
+    def __init__(self, path: str = None):
+        self.path, self.files, self.content, self.used, self.used_content = path, {}, {}, set(), set()
+        self.hits = self.misses = 0
+        try:
+            d = json.load(open(path, encoding="utf-8")) if path else {}
+            if d.get("format") == HASH_CACHE_FORMAT and d.get("sum") == self._sum(d.get("files"), d.get("content")):     # a damaged file is no cache
+                self.files = d.get("files") or {}
+                if d.get("content_algo") == CONTENT_HASH_ALGO:
+                    self.content = d.get("content") or {}
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    @staticmethod
+    def _sum(files, content) -> str:
+        return sha256_bytes(json.dumps([files, content], sort_keys=True, separators=(",", ":")).encode())
+
+    @staticmethod
+    def _key(p: str) -> str:
+        st = os.stat(p)
+        return f"{st.st_dev}:{st.st_ino}:{st.st_size}:{st.st_mtime_ns}"
+
+    def sha256(self, p: str) -> str:
+        k = self._key(p)
+        self.used.add(k)
+        sha = self.files.get(k)
+        if sha:
+            self.hits += 1
+            return sha
+        self.misses += 1
+        sha = self.files[k] = sha256_file(p)
+        return sha
+
+    def sha256_many(self, paths, jobs: int = 4) -> list:
+        """sha256 of each path: remembered ones from the cache, the rest read `jobs` at a time."""
+        paths = list(paths)
+        keys = [self._key(p) for p in paths]
+        out = [self.files.get(k) for k in keys]
+        todo = [i for i, v in enumerate(out) if not v]
+        self.hits += len(paths) - len(todo)
+        self.misses += len(todo)
+        for i, sha in zip(todo, sha256_files([paths[i] for i in todo], jobs)):
+            out[i] = self.files[keys[i]] = sha
+        self.used.update(keys)
+        return out
+
+    def content_get(self, file_sha256: str):
+        got = self.content.get(file_sha256)
+        if got:
+            self.used_content.add(file_sha256)
+        return got
+
+    def content_put(self, file_sha256: str, content_sha256: str) -> None:
+        self.content[file_sha256] = content_sha256
+        self.used_content.add(file_sha256)
+
+    def save(self) -> None:
+        """Write what this run used (the two releases it looked at), nothing older: the file stays the size of two releases' file lists."""
+        if not self.path:
+            return
+        files = {k: v for k, v in self.files.items() if k in self.used}
+        content = {k: v for k, v in self.content.items() if k in self.used_content}
+        doc = {"format": HASH_CACHE_FORMAT, "content_algo": CONTENT_HASH_ALGO, "files": files, "content": content, "sum": self._sum(files, content)}
+        tmp = f"{self.path}.tmp{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(doc, f, sort_keys=True)
+        os.replace(tmp, self.path)
+
+
 def old_registry_of(old_file: str) -> str:
     return os.path.join(os.path.dirname(old_file), "registry.sqlite")
 
@@ -468,6 +569,193 @@ def registry_diff(old_reg: str, new_reg: str) -> dict:
     gone = db.execute("SELECT doc_id FROM o.registry WHERE doc_id NOT IN (SELECT doc_id FROM main.registry)").fetchall()
     db.close()
     return {"registry": {"removed": [list(r) for r in gone], "upsert": [list(r) for r in up]}}
+
+
+# ------------------------------------------------------------------ the change set: rows the writers touched ( 2.2)
+# The daily's writers (wiki_daily._update_registry, _update_lookup, _update_pictures, purge_tombstoned) know which rows they touched while they
+# write them. They tell a ChangeSet the table and the KEY of each; finalize() then reads exactly those keys from the old and the new file and
+# writes the same rows file sqlite_diff + write_rows would, without reading the other 6.8 million rows. It is the NET diff, not a write log: a row
+# written back unchanged is not in it, a row deleted and inserted again is one upsert, the order is SQLite's. Anything the recorder cannot vouch for
+# (a table with no declared key, a file some other writer changed in between, a schema change) is left out with the reason, and the package builder
+# diffs that file the old way. update_pkg.py build --rows-from DIR reads it; --verify-rows runs both and refuses a package when they differ.
+CHANGES_FORMAT = "logout-changes/1"
+
+
+class ChangeSet:
+    def __init__(self, folder: str, old_dir: str, new_dir: str):
+        self.folder, self.old_dir, self.new_dir = folder, old_dir, new_dir
+        self.stamps = {}                 # rel -> (size, mtime_ns) the file had when the last recording writer, or the clone, left it
+        self.keys = {}                   # rel -> table -> set of key tuples
+        self.fts = {}                    # rel -> fts table -> set of rowids
+        self.skipped = {}                # rel -> why the recorder does not vouch for it
+        self.timings = {}
+
+    def _stat(self, rel: str):
+        st = os.stat(os.path.join(self.new_dir, rel))
+        return (st.st_size, st.st_mtime_ns)
+
+    def baseline(self, rel: str) -> None:
+        """The file was just cloned or copied from the old release and nothing has written to it yet."""
+        self.stamps[rel] = self._stat(rel)
+
+    def begin(self, rel: str) -> None:
+        """A writer is about to write to `rel`. It must find the file as the clone or the last recording writer left it (or as the very file of the old
+        release, a hard link: the writer is about to copy it); else somebody who does not record changed it first, and the file is not vouched for."""
+        p = os.path.join(self.new_dir, rel)
+        if rel in self.skipped:
+            return
+        if rel in self.stamps:
+            if self._stat(rel) != self.stamps[rel]:
+                self.skipped[rel] = "changed by a writer that does not record, before this one"
+            return
+        o = os.path.join(self.old_dir, rel)
+        if not (os.path.exists(o) and os.path.samefile(o, p)):
+            self.skipped[rel] = "not known to equal the old release's file when the first recording writer found it"
+
+    def seal(self, rel: str) -> None:
+        """The recording writer closed the file."""
+        self.stamps[rel] = self._stat(rel)
+
+    def uncovered(self, rel: str, why: str) -> None:
+        self.skipped.setdefault(rel, why)
+
+    def touch(self, rel: str, table: str, keys) -> None:
+        d = self.keys.setdefault(rel, {}).setdefault(table, set())
+        for k in keys:
+            d.add(tuple(k))
+
+    def touch_fts(self, rel: str, table: str, rowids) -> None:
+        self.fts.setdefault(rel, {}).setdefault(table, set()).update(int(r) for r in rowids)
+
+    # ---- the rows
+    def _rows(self, rel: str, reg_rows: dict = None):
+        """The sqlite_diff-shaped dict for one file from its touched keys. Raises UpdateError('...') when the recorder cannot vouch for it."""
+        old, new = os.path.join(self.old_dir, rel), os.path.join(self.new_dir, rel)
+        role = os.path.basename(rel)[:-len(".sqlite")]
+        db = sqlite3.connect(f"file:{new}?mode=ro", uri=True)
+        db.execute("ATTACH ? AS o", (f"file:{old}?mode=ro",))
+        odb = sqlite3.connect(f"file:{old}?mode=ro", uri=True)
+        try:
+            po, ro, fo, so = sqlite_objects(odb)
+            pn, rn, fn, sn = sqlite_objects(db)
+            if sorted(so) != sorted(sn):
+                raise UpdateError("the schema differs")
+            out = {"tables": {}, "fts": {}}
+            for t in sorted(self.keys.get(rel, {})):
+                if t not in pn:
+                    raise UpdateError(f"table {t} is not a plain table of the file")
+                cols, pk = _cols(db, t)
+                if not pk:
+                    raise UpdateError(f"table {t} has no declared primary key")
+                keys = sorted(self.keys[rel][t], key=lambda k: [(x is not None, x) for x in k])
+                if any(len(k) != len(pk) or any(x is None for x in k) for k in keys):
+                    raise UpdateError(f"table {t}: a touched key has the wrong shape or a NULL part")
+                db.execute("DROP TABLE IF EXISTS temp._k")
+                db.execute(f"CREATE TEMP TABLE _k ({', '.join('k%d' % i for i in range(len(pk)))})")
+                db.executemany(f"INSERT INTO temp._k VALUES ({','.join('?' * len(pk))})", keys)
+                jn = " AND ".join(f"x.{_q(c)} = k.k{i}" for i, c in enumerate(pk))
+                order = ", ".join(_q(c) for c in pk)
+                up = db.execute(f"SELECT x.* FROM main.{_q(t)} x JOIN temp._k k ON {jn} EXCEPT SELECT x.* FROM o.{_q(t)} x JOIN temp._k k ON {jn} "
+                                f"ORDER BY {order}").fetchall()
+                gone = db.execute(f"SELECT x.* FROM o.{_q(t)} x JOIN temp._k k ON {jn} EXCEPT SELECT x.* FROM main.{_q(t)} x JOIN temp._k k ON {jn}").fetchall()
+                kidx = [cols.index(c) for c in pk]
+                upkeys = {tuple(r[i] for i in kidx) for r in up}
+                removed = sorted(({tuple(r[i] for i in kidx) for r in gone} - upkeys), key=lambda k: [(x is not None, x) for x in k])
+                db.execute("DROP TABLE temp._k")
+                if up or removed:
+                    out["tables"][t] = {"cols": cols, "key": pk, "removed": [[_enc(x) for x in k] for k in removed], "upsert": [[_enc(x) for x in r] for r in up]}
+            reg = None
+            for t in sorted(fn):
+                cand = set(self.fts.get(rel, {}).get(t, ()))
+                if role == "lookup":
+                    reg = reg_rows if reg_rows is not None else registry_diff(old_registry_of(old), os.path.join(self.new_dir, "registry.sqlite"))
+                touched = fts_touched(role, t, out["tables"], reg or {})
+                if touched is None:
+                    raise UpdateError(f"no re-derive rule for FTS5 table {role}.{t}")
+                touched = set(touched)
+                cand |= touched
+
+                def have(conn, ids):
+                    ids = sorted(ids)
+                    got = set()
+                    for i in range(0, len(ids), 500):
+                        part = ids[i:i + 500]
+                        got.update(r[0] for r in conn.execute(f"SELECT rowid FROM {_q(t)} WHERE rowid IN ({','.join('?' * len(part))})", part))
+                    return got
+                hn, ho = have(db, cand), have(odb, cand)
+                touched |= (ho ^ hn)
+                out["fts"][t] = {"touched": sorted(touched), "present": sorted(touched & hn)}
+            out["header"] = sqlite_header(new)
+            return out
+        finally:
+            db.close()
+            odb.close()
+
+    def finalize(self) -> dict:
+        """Write rows/<file>.jsonl for every recorded file the recorder vouches for, and changes.json. Returns the report (also in changes.json)."""
+        os.makedirs(os.path.join(self.folder, "rows"), exist_ok=True)
+        files, t0 = {}, time.time()
+        rels = sorted(set(self.keys) | set(self.fts) | set(self.skipped), key=lambda r: (r != "registry.sqlite", r))
+        reg_rows = None
+        for rel in rels:
+            why = self.skipped.get(rel)
+            if why is None and rel in self.stamps and self._stat(rel) != self.stamps[rel]:
+                why = "changed by a writer that does not record, after the last one"
+            if why is None and rel not in self.stamps:
+                why = "no writer sealed it"
+            if why is None:
+                try:
+                    diff = self._rows(rel, reg_rows)
+                except UpdateError as e:
+                    why = str(e)
+            if why is not None:
+                self.skipped[rel] = why
+                continue
+            if rel == "registry.sqlite":
+                reg_rows = {"registry": diff["tables"].get("registry", {"removed": [], "upsert": []})}
+            name = "rows/" + rel.replace("/", "__") + ".jsonl"
+            raw = write_rows(diff, os.path.join(self.folder, name))
+            files[rel] = {"rows": name, "raw_bytes": raw, "stamp": list(self.stamps[rel]),
+                          "old_stamp": [os.stat(os.path.join(self.old_dir, rel)).st_size, os.stat(os.path.join(self.old_dir, rel)).st_mtime_ns],
+                          "tables": {t: [len(d["removed"]), len(d["upsert"])] for t, d in diff["tables"].items()},
+                          "fts": {t: len(d["touched"]) for t, d in diff["fts"].items()}}
+        doc = {"format": CHANGES_FORMAT, "files": files, "skipped": dict(sorted(self.skipped.items())), "seconds": round(time.time() - t0, 3)}
+        tmp = os.path.join(self.folder, "changes.json.tmp")
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(doc, f, indent=1, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, os.path.join(self.folder, "changes.json"))
+        return doc
+
+
+def load_changes(folder: str, old_dir: str, new_dir: str) -> dict:
+    """{rel: absolute rows file} of the files the change set vouches for AND whose old and new files are still the ones it was made for (size and
+    mtime_ns of the stamps). A file that moved since is simply absent: the builder diffs it."""
+    try:
+        doc = json.load(open(os.path.join(folder, "changes.json"), encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise UpdateError(f"{folder}/changes.json unreadable ({e})")
+    if doc.get("format") != CHANGES_FORMAT:
+        raise UpdateError(f"{folder}/changes.json is format {doc.get('format')!r}, this code reads {CHANGES_FORMAT!r}")
+    out = {}
+    for rel, ent in doc["files"].items():
+        p, o = os.path.join(new_dir, rel), os.path.join(old_dir, rel)
+        if not (os.path.exists(p) and os.path.exists(o)):
+            continue
+        st, so = os.stat(p), os.stat(o)
+        if [st.st_size, st.st_mtime_ns] == ent["stamp"] and [so.st_size, so.st_mtime_ns] == ent["old_stamp"] \
+                and os.path.isfile(os.path.join(folder, ent["rows"])):
+            out[rel] = os.path.join(folder, ent["rows"])
+    return out
+
+
+def rows_counts(path: str) -> dict:
+    """The header counts of an UNcompressed rows file: {"tables": {t: [removed, upserted]}, "fts": {t: n}}."""
+    with open(path, encoding="utf-8") as f:
+        first = json.loads(f.readline())
+    if first.get("format") != ROWS_FORMAT:
+        raise UpdateError(f"{path}: not a {ROWS_FORMAT} rows file")
+    return first["counts"]
 
 
 # ------------------------------------------------------------------ the rows file (logout-rows/2: JSON lines, applied as a stream)
@@ -781,7 +1069,7 @@ IVF_FILES = ("centroids.u8", "offsets.i64", "ids.i32", "codes.u8", "ivf.json")
 
 
 # When a merged folder must be re-clustered instead (docs/internal/SEARCH-UPDATE-PACKAGE.md section 5; the numbers behind them are measured there).
-IVF_LIMITS = {"dist_growth": 0.02, "list_p99_growth": 1.0, "rows_growth": 0.8, "heavy_share_delta": 0.10, "merges": 12}
+IVF_LIMITS = {"dist_growth": 0.02, "list_p99_growth": 1.0, "rows_growth": 0.8, "heavy_share_delta": 0.10, "merges": 31}   # merges: 31 = the daily cadence (owner 2026-11-15); was 12 for monthly releases, and the packager then refused day 13 (2026-12-04)
 
 
 def ivf_drift(cur: dict, base: dict, merges: int, limits: dict = None) -> dict:

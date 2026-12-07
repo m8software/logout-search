@@ -4,12 +4,22 @@
 # pre-release before it is made the latest one. Fails on a wrong card, an answers file the engine refused, an engine that does
 # not answer or an install that does not fit. Install time and search times are measured on the runner (4 vCPUs, 16 GB: an
 # ordinary PC) and written to the job summary; the logs are the artifact.
+#
+# THE GATE: release.yml calls this workflow (workflow_call, from_artifact: true) on the files it just BUILT, before a
+# GitHub release exists. The release is created, as a pre-release that beta installs can see, only when this passes. Run by hand
+# or from a wintest-* tag it tests a release that is already published (downloaded from its URL), as before.
 name: windows-customer-test
 
 on:
-  workflow_run:                      # every release tag: the release workflow finished, test what it published
-    workflows: [release]
-    types: [completed]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      from_artifact:
+        description: "take the built files from the run's release-dist artifact instead of a published release"
+        type: boolean
+        default: false
   push:
     tags: ["wintest-*"]              # the same run from a tag, wintest-v0.4.24 tests v0.4.24 (for a caller without the Actions button)
   workflow_dispatch:
@@ -24,19 +34,19 @@ permissions:
 
 jobs:
   customer:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: windows-latest
     timeout-minutes: 240
     defaults:
       run:
         shell: pwsh
     env:
-      TAG: ${{ inputs.tag || github.event.workflow_run.head_branch || github.ref_name }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+      FROM_ARTIFACT: ${{ inputs.from_artifact }}
       LOGS: ${{ github.workspace }}\logs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.event.workflow_run.head_branch || github.ref }}
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -57,11 +67,24 @@ jobs:
           "DEST=$dest" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "installing on $($best.Name): ($freeGB GB free), destination $dest"
 
-      - name: Download the setup program and check its SHA-256
+      - name: The built files (before any release exists)
+        if: ${{ inputs.from_artifact }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: built
+
+      - name: Take the setup program and check its SHA-256
         run: |
-          $u = "https://github.com/${{ github.repository }}/releases/download/$env:TAG"
-          curl.exe -fL --retry 3 -sS -o logout-search-setup.exe "$u/logout-search-setup.exe"
-          curl.exe -fsSL --retry 3 -o SHA256SUMS "$u/SHA256SUMS"
+          if ($env:FROM_ARTIFACT -eq 'true') {
+            # the files release.yml just built and summed: nothing is published yet
+            Copy-Item built\logout-search-setup.exe .
+            Copy-Item built\SHA256SUMS .
+          } else {
+            $u = "https://github.com/${{ github.repository }}/releases/download/$env:TAG"
+            curl.exe -fL --retry 3 -sS -o logout-search-setup.exe "$u/logout-search-setup.exe"
+            curl.exe -fsSL --retry 3 -o SHA256SUMS "$u/SHA256SUMS"
+          }
           $want = ((Get-Content SHA256SUMS | Select-String ' logout-search-setup\.exe$').Line -split '\s+')[0]
           $have = (Get-FileHash logout-search-setup.exe -Algorithm SHA256).Hash.ToLower()
           "size $((Get-Item logout-search-setup.exe).Length) bytes; sha256 $have; published $want"
@@ -131,6 +154,20 @@ jobs:
           python -m pip install --quiet playwright
           python "$env:GITHUB_WORKSPACE\apps\search\tools\first_run_page.py" --channel msedge --wait 90 | Tee-Object "$env:LOGS\first-run-page.json"
           if ($LASTEXITCODE -ne 0) { Write-Output "::error::the first page did not attach to the engine by itself, or a search went to the public site"; exit 1 }
+
+      - name: A data update and an answers update, through the built program
+        run: |
+          # Where Windows broke (v0.4.48: update_apply.py imported fcntl, so no install applied a data update). `_update-apply status`
+          # imports update_apply the way an update does and fails on any Unix-only import; the two checks below run the data update
+          # and the answers update on the beta channel (the one that sees the newest files) and must finish, up to date or taken.
+          $exe = "$env:DEST\app\logout-search.exe"
+          $data = "$env:DEST\data"
+          & $exe _update-apply status $data *>&1 | Tee-Object "$env:LOGS\update-apply-status.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error::the update tool does not even start on Windows (_update-apply status exit $LASTEXITCODE)"; exit 1 }
+          & $exe update --dest $data --source hf:logoutsearch/logout-search --pubkey "$data\state\release-key.pem" --check --channel beta *>&1 | Tee-Object "$env:LOGS\update-check.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error::the data update check failed (exit $LASTEXITCODE)"; exit 1 }
+          & $exe lists update --dest $data --channel beta *>&1 | Tee-Object "$env:LOGS\lists-update.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error::the answers update failed (exit $LASTEXITCODE)"; exit 1 }
 
       - name: Test searches (the request the page makes)
         run: |

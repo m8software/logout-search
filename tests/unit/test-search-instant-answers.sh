@@ -233,8 +233,7 @@ check("an older module without wants_rates still answers", 'getattr(instant_answ
 fx = src[src.index("def fx_rates()"):src.index("def sports_no_game(")]
 check("the rates come from the news file only: none on the Postgres backend", 'if NEWS_BACKEND != "sqlite":\n        return None' in fx, True)
 check("search_api never fetches rates", re.findall(r"ecb\.europa|eurofxref", src), [])
-for f, where in (("Dockerfile", api), ("Dockerfile.rtc", api), ("dev-engine.sh", os.environ["REPO"] + "/apps/search/tools")):
-    check(f"{f} ships instant_answers.py", "instant_answers.py" in open(f"{where}/{f}", encoding="utf-8").read(), True)
+check("engine-files.txt (images, dev engine, bundle) ships instant_answers.py", "instant_answers.py" in open(f"{api}/engine-files.txt", encoding="utf-8").read().split(), True)
 check("nothing is evaluated or fetched", re.findall(r"\b(eval|exec|urllib|socket|subprocess|requests)\b", re.sub(r'""".*?"""', "", open(api + "/instant_answers.py", encoding="utf-8").read(), flags=re.S)), [])
 # "try" is the lira's code and an English word: without an amount it is a sentence
 _R = {"date": "2026-10-06", "checked": "2026-10-06T17:42:00Z", "per_eur": {"USD": 1.08, "TRY": 45.0, "GBP": 0.85}}

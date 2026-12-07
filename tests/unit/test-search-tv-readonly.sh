@@ -138,7 +138,7 @@ expect "windows: second open: 3" "... and a second open reuses it"
 
 echo ""; echo "=== search_api's wiki backends open through it ==="
 n=$(grep -c "_open_index(" "$API_DIR/search_api.py")
-if [[ "$n" -ge 3 ]]; then ok "search_api.py defines _open_index and calls it twice (TantivyWikiText, _TvIndex)"; else bad "search_api.py opens through _open_index" "found $n mentions"; fi
+if [[ "$n" -ge 2 ]]; then ok "search_api.py defines _open_index and _TvIndex (every release list opens through it) calls it"; else bad "search_api.py opens through _open_index" "found $n mentions"; fi
 if grep -nE "(tantivy|tv)\.Index\.open\(" "$API_DIR/search_api.py" | grep -v "tv_open" >/dev/null; then
     bad "search_api.py has no direct Index.open left" "$(grep -nE '(tantivy|tv)\.Index\.open\(' "$API_DIR/search_api.py")"
 else ok "search_api.py has no direct Index.open left"; fi

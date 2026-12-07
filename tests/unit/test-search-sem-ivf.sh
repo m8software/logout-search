@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 ################################################################################
 # Unit tests for the release's meaning search (T3b, ADR-063): sem_ivf.py searches the IVF
-# folder over nomic 1-bit codes; SEARCH_SEM_BACKEND picks Postgres (default) or ivf.
+# folder over nomic 1-bit codes; SEARCH_SEM_BACKEND picks ivf or none.
 #
 # Part 1 needs only numpy: a tiny IVF folder written here, searched, and checked against a
 # brute-force Hamming scan (all lists probed = exact), plus the bit rule and the guards.
@@ -138,7 +138,7 @@ PY
 fi
 
 echo ""; echo "=== Part 2: the switch in search_api.py, no database ==="
-out=$(env -u SEARCH_SEM_BACKEND "$PY" - "$API_DIR" "$tmp" <<PY 2>&1
+out=$(env SEARCH_SEM_BACKEND=none "$PY" - "$API_DIR" "$tmp" <<PY 2>&1
 import importlib.util, sys, types
 psycopg = types.ModuleType("psycopg")
 class Error(Exception): pass
@@ -182,10 +182,10 @@ print("probes", ix.args, m.SEM_PROBES)
 print("docs query by page_id", seen[0][0] == m.SEM_IVF_DOCS_SQL and seen[0][1] == {"ids": [7, 9, 8]})
 PY
 )
-expect "default postgres None" "SEARCH_SEM_BACKEND unset: Postgres meaning search (default unchanged)"
-expect "sem_ivf not loaded True" "the Postgres default never imports sem_ivf"
+expect "default none None" "SEARCH_SEM_BACKEND=none: no meaning search"
+expect "sem_ivf not loaded True" "none never imports sem_ivf"
 expect "bogus refused" "an unknown SEARCH_SEM_BACKEND is an error"
-expect "missing folder refused" "ivf with no folder fails loudly, never falls back to wiki_vec"
+expect "missing folder refused" "ivf with no folder fails loudly, never falls back to none"
 expect "rows [('Seven', 'lead 7', 1.0), ('Nine', 'lead 9', 0.5)]" "_sem_rows: IVF order kept, sim = share of bits agreeing, a page missing from wiki_docs dropped"
 expect "probes (96, 5, 200) 200" "_sem_rows asks for 5 results at SEARCH_SEM_PROBES (default 200) with a 96-byte code"
 expect "docs query by page_id True" "titles and leads come from one wiki_docs query by page_id"

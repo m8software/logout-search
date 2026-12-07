@@ -38,6 +38,7 @@ import json
 import multiprocessing
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -226,24 +227,97 @@ def api_revisions(revids, batch: int = 50, gap: float = 1.0) -> dict[int, str]:
 
 
 def api_deletes(since_iso: str, until_iso: str):
-    """(page_id, title) of pages deleted in the window (the dumps carry no deletions)."""
-    cont, out = {}, []
+    """(page_id, title) of pages that are GONE at the end of the window (the dumps carry no deletions). A page deleted and
+    restored inside the window is not: the newest delete or restore event decides (2026-11-26: Per Aagaard was deleted at
+    21:14Z and restored at 21:17Z, and a delete-only query reported it deleted while its edit was in the change rows)."""
+    cont, events = {}, []
     while True:
-        q = {"action": "query", "list": "logevents", "letype": "delete", "leaction": "delete/delete", "lenamespace": "0",
+        q = {"action": "query", "list": "logevents", "letype": "delete", "lenamespace": "0",
              "lestart": until_iso, "leend": since_iso, "ledir": "older", "lelimit": "500", "format": "json", "formatversion": "2"}
         q.update(cont)
         with urllib.request.urlopen(urllib.request.Request(f"{API}?{urllib.parse.urlencode(q)}", headers={"User-Agent": UA}), timeout=60) as r:
             j = json.load(r)
         for e in j.get("query", {}).get("logevents", []):
-            if e.get("logpage"):
-                out.append((int(e["logpage"]), e.get("title", "")))
+            if e.get("logpage") and e.get("action") in ("delete", "restore"):
+                events.append((e.get("timestamp", ""), int(e.get("logid") or 0), int(e["logpage"]), e["action"], e.get("title", "")))
         cont = j.get("continue") or {}
         if not cont:
-            return out
+            return net_deletes(events)
         time.sleep(1.0)
 
 
+def net_deletes(events) -> list:
+    """events: (timestamp, log id, page_id, action, title). The pages whose newest event is a deletion, in page id order."""
+    last: dict[int, tuple] = {}
+    for ts, lid, pid, action, title in sorted(events):
+        last[pid] = (action, title)
+    return [(pid, title) for pid, (action, title) in sorted(last.items()) if action == "delete"]
+
+
 # ---------------------------------------------------------------- the common finish
+def drop_changed_rows(path: str, pids: set) -> int:
+    """Rewrite changed.tsv.gz without the rows of `pids`; returns how many rows went."""
+    tmp, n = path + ".tmp", 0
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as src, gzip.open(tmp, "wt", encoding="utf-8", newline="", compresslevel=5) as dst:
+        for line in src:
+            if int(line.split("\t", 2)[1]) in pids:
+                n += 1
+            else:
+                dst.write(line)
+    os.replace(tmp, path)
+    return n
+
+
+def delta_overlap(d: str) -> list:
+    """Page ids that are in both changed.tsv.gz and deleted.tsv of a change set (a consumer cannot apply both)."""
+    with open(os.path.join(d, "deleted.tsv"), encoding="utf-8", newline="") as f:
+        gone = {int(l.split("\t")[0]) for l in f if l.strip()}
+    if not gone:
+        return []
+    out = set()
+    with gzip.open(os.path.join(d, "changed.tsv.gz"), "rt", encoding="utf-8", newline="") as f:
+        for line in f:
+            pid = int(line.split("\t", 2)[1])
+            if pid in gone:
+                out.add(pid)
+    return sorted(out)
+
+
+def cmd_check(a) -> None:
+    both = delta_overlap(a.delta)
+    if both:
+        sys.exit(f"{a.delta}: {len(both)} pages are in both changed.tsv.gz and deleted.tsv (first: {both[:5]}): a consumer cannot apply both; "
+                 f"repair with: wikidelta.py reconcile --delta {a.delta}")
+    log(f"{a.delta}: no page is in both files")
+
+
+def cmd_reconcile(a) -> None:
+    """Repair a change set written before a page could be dropped from it (day 20261126): every page in both files loses its change
+    row (it is gone at the end of the window; the state already says so). The originals are kept next to it as *.before-reconcile."""
+    both = delta_overlap(a.delta)
+    if not both:
+        log(f"{a.delta}: no page is in both files, nothing to do")
+        return
+    sm = json.load(open(os.path.join(a.delta, "summary.json")))
+    ops, want = {}, set(both)
+    with gzip.open(os.path.join(a.delta, "changed.tsv.gz"), "rt", encoding="utf-8", newline="") as f:
+        for line in f:
+            op, pid = line.split("\t", 2)[:2]
+            if int(pid) in want:
+                ops[int(pid)] = op
+    for fn in ("changed.tsv.gz", "summary.json", "DONE"):
+        shutil.copy2(os.path.join(a.delta, fn), os.path.join(a.delta, fn + ".before-reconcile"))
+    n = drop_changed_rows(os.path.join(a.delta, "changed.tsv.gz"), set(both))
+    for pid, op in ops.items():
+        sm[op] -= 1
+    sm["reconciled"] = both
+    with open(os.path.join(a.delta, "summary.json"), "w") as f:
+        json.dump(sm, f, indent=1, sort_keys=True)
+    with open(os.path.join(a.delta, "DONE"), "w") as f:
+        f.write(json.dumps(sm, sort_keys=True) + "\n")
+    log(f"{a.delta}: {n} change rows dropped, pages {both}")
+
+
 class Out:
     def __init__(self, d: str):
         os.makedirs(d, exist_ok=True)
@@ -251,18 +325,28 @@ class Out:
         self.changed = gzip.open(os.path.join(d, "changed.tsv.gz"), "wt", encoding="utf-8", compresslevel=5)
         self.deleted = open(os.path.join(d, "deleted.tsv"), "w", encoding="utf-8")
         self.n = {"new": 0, "change": 0, "alias_only": 0, "deleted": 0, "same_hash": 0, "rev_only": 0}
+        self.rows_of: dict[int, str] = {}          # page -> the op of the row written for it (a page has one row a run)
+        self.gone: set[int] = set()
 
     def row(self, op, pid, rev, title, hd, lead, ib, aliases):
+        self.rows_of[pid] = op
         self.changed.write("\t".join([op, str(pid), str(rev)] + [W._copy_field(v) for v in (title, hd, lead, ib, aliases)]) + "\n")
         self.n[op] += 1
 
     def delete(self, pid, title):
+        self.gone.add(pid)
         self.deleted.write(f"{pid}\t{W._copy_field(title)}\n")
         self.n["deleted"] += 1
 
     def finish(self, summary: dict) -> dict:
         self.changed.close()
         self.deleted.close()
+        both = sorted(self.gone & set(self.rows_of))
+        if both:             # a page that is gone at the end of the window has no row to apply: the deletion wins (day 20261126)
+            n = drop_changed_rows(os.path.join(self.d, "changed.tsv.gz"), set(both))
+            for pid in both:
+                self.n[self.rows_of[pid]] -= 1
+            log(f"{n} change rows of pages deleted in the same window dropped (first: {both[:5]})")
         summary.update(self.n)
         with open(os.path.join(self.d, "summary.json"), "w") as f:
             json.dump(summary, f, indent=1, sort_keys=True)
@@ -658,8 +742,12 @@ def main() -> None:
     i.add_argument("--procs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     i.add_argument("--deletes-file", help="TSV file (page_id TAB title) of deleted pages instead of fetching the live delete log")
     i.add_argument("--no-api", action="store_true"); i.add_argument("--no-commit", action="store_true")
+    ck = sub.add_parser("check", help="exit 1 when a page is in both changed.tsv.gz and deleted.tsv of a change set")
+    ck.add_argument("--delta", required=True, help="the change-set folder")
+    rc = sub.add_parser("reconcile", help="drop the change row of every page that is also in deleted.tsv (a change set written before the fix)")
+    rc.add_argument("--delta", required=True, help="the change-set folder")
     a = ap.parse_args()
-    {"state": cmd_state, "catchup": cmd_catchup, "part": cmd_part, "merge": cmd_merge, "combine": cmd_combine, "incr": cmd_incr}[a.cmd](a)
+    {"state": cmd_state, "catchup": cmd_catchup, "part": cmd_part, "merge": cmd_merge, "combine": cmd_combine, "incr": cmd_incr, "reconcile": cmd_reconcile, "check": cmd_check}[a.cmd](a)
 
 
 if __name__ == "__main__":

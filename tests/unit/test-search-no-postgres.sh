@@ -23,7 +23,7 @@ if ! bout=$("$PY" "$REPO/tests/unit/lib/search_update_fixture.py" build "$tmp/fx
 fi
 
 API="$REPO/apps/search/serve/api" REL="$tmp/fx/r1" SEARCH_POSTGRES=off SEARCH_LOOKUP_BACKEND=release \
-SEARCH_WIKI_BACKEND=tantivy-release SEARCH_RELEASE_DIR="$tmp/fx/r1" SEARCH_HOME="" \
+SEARCH_WIKI_BACKEND=tantivy-release SEARCH_SEM_BACKEND=none SEARCH_RELEASE_DIR="$tmp/fx/r1" SEARCH_HOME="" \
 "$PY" - <<'PY'
 import importlib.util, os, sqlite3, sys, types
 fails = checks = 0
@@ -176,7 +176,7 @@ import subprocess
 env = dict(os.environ, SEARCH_LOOKUP_BACKEND="postgres")
 r = subprocess.run([sys.executable, "-c", "import sys,types; m=types.ModuleType('psycopg'); m.Error=Exception; sys.modules['psycopg']=m; "
                     f"sys.path.insert(0, {api!r}); import search_api"], env=env, capture_output=True, text=True)
-check("SEARCH_POSTGRES=off without the release lookups refuses to start", lambda: (r.returncode != 0 and "SEARCH_POSTGRES=off needs" in r.stderr, r.stderr[-300:]))
+check("a setting that selects Postgres refuses to start, with the reason", lambda: (r.returncode != 0 and "serving from Postgres was removed" in r.stderr, r.stderr[-300:]))
 print(f"\nTotal: {checks}  PASS: {checks - fails}  FAIL: {fails}")
 sys.exit(1 if fails else 0)
 PY

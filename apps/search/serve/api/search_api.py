@@ -43,14 +43,13 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
-import psycopg
-
 import gov_state
+from news_sqlite import DbError
 
 try:                                  # builder-side provenance (phase 4); a missing file is never fatal to serving
-    from provenance import cand_summary
+    from provenance import cand_order_hash, cand_summary
 except ImportError:
-    cand_summary = None
+    cand_summary = cand_order_hash = None
 
 # "Never fetched" for the (fetched_at, value) caches below. time.monotonic() counts from the
 # MACHINE's boot, so a 0.0 stamp looked fresh to a service started within a TTL of booting:
@@ -59,6 +58,7 @@ except ImportError:
 _NEVER = float("-inf")
 
 PORT = int(os.environ.get("SEARCH_API_PORT", "8090"))
+ENGINE_COMMIT = os.environ.get("LOGOUT_ENGINE_COMMIT", "")   # the commit the image was built from (Dockerfile ARG ENGINE_COMMIT); /storez shows it
 BIND = os.environ.get("SEARCH_API_BIND", "0.0.0.0")   # a home machine binds 127.0.0.1 (installer/install.py engine_env); servers keep every interface
 # Comma-separated networks allowed to query; empty = any (the no-host-port case).
 # Loopback is always allowed so the container healthcheck works.
@@ -348,15 +348,13 @@ ORDER BY @wiki_text@ <@> to_bm25query(%(q)s, 'wiki_docs_bm25') LIMIT %(k)s
 
 # ---------------------------------------------------------------------------
 # Retrieval interface (SEARCH-TANTIVY-PLAN phase 5, ADR-063): each text list sits behind
-# one small object, so the downloadable engine can swap Postgres for Tantivy one list at
-# a time. Only the Wikipedia text list is ported so far; Postgres stays the default.
-#   SEARCH_WIKI_BACKEND=postgres | tantivy | tantivy-release     SEARCH_WIKI_INDEX=<Tantivy index directory>
+# one small object.
+#   SEARCH_WIKI_BACKEND=tantivy-release (the only one)     SEARCH_WIKI_INDEX=<Tantivy index directory>
 #   tantivy-release: the release layout (text/wiki, nothing stored: doc_id only), titles and leads from
-#   the release lookups (SEARCH_LOOKUP_BACKEND=release); SEARCH_WIKI_INDEX defaults to <release>/text/wiki.
+#   the release lookups; SEARCH_WIKI_INDEX defaults to <release>/text/wiki.
 # Every backend returns the rows WIKI_SQL returns: (title, lead, bm25), best first.
 # ---------------------------------------------------------------------------
-WIKI_BACKEND = os.environ.get("SEARCH_WIKI_BACKEND", "postgres").strip().lower()
-WIKI_INDEX = os.environ.get("SEARCH_WIKI_INDEX", "/data/wiki-tantivy")
+WIKI_BACKEND = os.environ.get("SEARCH_WIKI_BACKEND", "tantivy-release").strip().lower()
 
 # Postgres's english.stop (127 words), so the Tantivy analyzer drops what to_bm25query
 # drops: simple tokenizer + lowercase + these + the English (Snowball) stemmer.
@@ -403,6 +401,9 @@ def _release_root(path: str) -> str:
     return release_root.resolve(path)
 
 
+RELEASE_DIR = _release_root(os.environ.get("SEARCH_RELEASE_DIR", "/data/release"))   # BASE or BASE/current: the release `current` names at start
+
+
 def _open_index(tv, path: str):
     """tantivy.Index.open that also works on a read-only release folder (tv_open.py)."""
     try:
@@ -415,33 +416,10 @@ def _open_index(tv, path: str):
     return tv_open.open_index(tv, path)
 
 
-class PgWikiText:
-    """The Wikipedia text list as it always was: pg_textsearch BM25 over wiki_docs."""
-    name = "postgres"
-
-    def search(self, q: str, k: int, stored: frozenset = frozenset()) -> list[tuple]:
-        return _rows(with_text(WIKI_SQL, stored), {"q": q, "k": k})
-
-
 class TantivyWikiText:
-    """The same list from a Tantivy index (built by the export side: fields page_id, title,
-    body = title+aliases+infobox+headings+lead, snippet = lead[:300] as bytes). BM25 with
-    the same k1/b and IDF as pg_textsearch: scores agree to ~0.2% on the same article
-    (testbox, 2026-10-01), so STRONG_BM25 keeps its meaning. The snippet is all _wiki() shows
-    of the lead, so no Postgres round trip is needed. tantivy is imported here only, so
-    the Postgres default needs no tantivy installed."""
-    name = "tantivy"
-
-    def __init__(self, path: str):
-        import tantivy
-        self.tv = tantivy
-        self.index = _open_index(tantivy, path)
-        self.analyzer = self.build_analyzer(tantivy)
-        self.index.register_tokenizer(TANTIVY_ANALYZER, self.analyzer)
-        self.index.reload()
-        self.searcher = self.index.searcher()
-        self.schema = self.index.schema
-        self.num_docs = self.searcher.num_docs
+    """The analyzer every Tantivy index of the engine and its builders agrees on (SEARCH_WIKI_INDEX, the release's
+    text/wiki, text/sites, the typo index): the same tokens as Postgres' english configuration, so BM25 scores
+    keep their meaning. The release engine's own list is TantivyReleaseWikiText below."""
 
     @staticmethod
     def build_analyzer(tantivy, name: str = TANTIVY_ANALYZER):
@@ -454,27 +432,6 @@ class TantivyWikiText:
                 .filter(tantivy.Filter.custom_stopword(PG_ENGLISH_STOP))
                 .filter(tantivy.Filter.stemmer("english"))
                 .build())
-
-    def terms(self, q: str) -> list[str]:
-        seen: list[str] = []
-        for t in self.analyzer.analyze(q):
-            if t not in seen:
-                seen.append(t)
-        return seen
-
-    def search(self, q: str, k: int, stored: frozenset = frozenset()) -> list[tuple]:
-        tv = self.tv
-        terms = self.terms(q)
-        if not terms:                                    # only stopwords: nothing to match
-            return []
-        with stage("wiki_tv"):
-            query = tv.Query.boolean_query([(tv.Occur.Should, tv.Query.term_query(self.schema, "body", t))
-                                            for t in terms])
-            out = []
-            for score, addr in self.searcher.search(query, k).hits:
-                d = self.searcher.doc(addr)
-                out.append((d["title"][0], bytes(d["snippet"][0]).decode("utf-8", "replace"), float(score)))
-            return out
 
 
 class TantivyReleaseWikiText:
@@ -508,8 +465,6 @@ class TantivyReleaseWikiText:
         if not terms:                                    # only stopwords: nothing to match
             return []
         lk = lookups()
-        if lk is None or lk.name != "release":
-            raise RuntimeError("SEARCH_WIKI_BACKEND=tantivy-release needs SEARCH_LOOKUP_BACKEND=release")
         with stage("wiki_tv"):
             query = tv.Query.boolean_query([(tv.Occur.Should, tv.Query.term_query(self.ix.schema, "body", t))
                                             for t in terms])
@@ -529,21 +484,22 @@ _wiki_text_lock = start_trace.lock("wiki_text")
 
 # Wikipedia meaning search (T3b, ADR-063): Postgres (wiki_vec, bge-small, HNSW) or the release's
 # IVF folder over nomic 1-bit codes (sem_ivf.py) — no database, low memory.
-#   SEARCH_SEM_BACKEND=postgres | ivf    SEARCH_SEM_IVF=<vectors/ivf2600>    SEARCH_NOMIC_DIR=<model>
+#   SEARCH_SEM_BACKEND=ivf (default when the release has vectors/ivf, else none) | none | postgres    SEARCH_SEM_IVF=<vectors/ivf2600>    SEARCH_NOMIC_DIR=<model>
 #   SEARCH_SEM_PROBES=200 (lists compared per search; 0.935 of the exact top 10 on testbox)
-SEM_BACKEND = os.environ.get("SEARCH_SEM_BACKEND", "postgres").strip().lower()
-SEM_IVF = _release_root(os.environ.get("SEARCH_SEM_IVF", "/data/vectors/ivf2600"))
-NOMIC_DIR = os.environ.get("SEARCH_NOMIC_DIR", "/models/nomic-embed-text-v1.5")
+SEM_IVF = _release_root(os.environ.get("SEARCH_SEM_IVF") or os.path.join(RELEASE_DIR, "vectors", "ivf"))
+NOMIC_DIR = os.environ.get("SEARCH_NOMIC_DIR") or os.path.join(RELEASE_DIR, "models", "nomic-embed-text-v1.5")
+# Unset: the release's IVF folder when it has one, else no meaning search (as a release without vectors always had).
+SEM_BACKEND = (os.environ.get("SEARCH_SEM_BACKEND") or ("ivf" if os.path.isfile(os.path.join(SEM_IVF, "ivf.json")) else "none")).strip().lower()
 SEM_RELEASE = os.environ.get("SEARCH_RELEASE_ID") or None
 
 
 def sem_ivf():
     """The IVF index + nomic encoder, loaded once; None under the Postgres backend. A configured IVF
     folder or model that will not load is an error, never a quiet fall back to wiki_vec."""
-    if SEM_BACKEND == "postgres":
+    if SEM_BACKEND == "none":
         return None
     if SEM_BACKEND != "ivf":
-        raise ValueError(f"SEARCH_SEM_BACKEND={SEM_BACKEND!r}: want postgres or ivf")
+        raise ValueError(f"SEARCH_SEM_BACKEND={SEM_BACKEND!r}: want ivf or none")
     import sem_ivf as _si
     ix, enc = _si.load(SEM_IVF, NOMIC_DIR, SEM_RELEASE)
     return _si, ix, enc
@@ -571,17 +527,12 @@ def wiki_text():
     if _wiki_text is None:
         with _wiki_text_lock:
             if _wiki_text is None:
-                if WIKI_BACKEND == "tantivy":
-                    b = TantivyWikiText(WIKI_INDEX)
-                    print(f"wiki text: tantivy index {WIKI_INDEX}, {b.num_docs} articles", flush=True)
-                elif WIKI_BACKEND == "tantivy-release":
+                if WIKI_BACKEND == "tantivy-release":
                     path = os.environ.get("SEARCH_WIKI_INDEX") or os.path.join(RELEASE_DIR, "text", "wiki")
                     b = TantivyReleaseWikiText(path)
                     print(f"wiki text: tantivy-release index {path}, {b.num_docs} articles", flush=True)
-                elif WIKI_BACKEND == "postgres":
-                    b = PgWikiText()
                 else:
-                    raise ValueError(f"SEARCH_WIKI_BACKEND={WIKI_BACKEND!r}: want postgres, tantivy or tantivy-release")
+                    raise ValueError(f"SEARCH_WIKI_BACKEND={WIKI_BACKEND!r}: want tantivy-release")
                 _wiki_text = b
     return _wiki_text
 
@@ -591,13 +542,15 @@ def wiki_text():
 #   pages(q, k, stored, bv)      -> PAGES_SQL rows        (url, title, description, bm25)
 #   anchors(q, k)                -> ANCHORS_SQL rows      (url, title, description, weighted bm25)
 #   exact_anchor(key)            -> EXACT_ANCHOR_SQL rows (domain, sources, url, title, description)
-#   SEARCH_SITES_BACKEND=postgres | tantivy     SEARCH_SITES_INDEX=<dir with sites/ pages/ anchor_docs/ anchors/>
+#   SEARCH_SITES_BACKEND=tantivy-release (default when the release has text/sites, else none) | none     SEARCH_SITES_INDEX=<dir with sites/ pages/ anchor_docs/ anchors/>
 # The Tantivy indexes come from tools/sites-tantivy.py, page text only as page_words (ADR-059).
 #   SEARCH_WEB_BACKEND=tantivy-release (the release's text/sites/{sites,pages,anchors}: doc_id only, titles, urls and
 #   descriptions from the release lookups; SEARCH_SITES_INDEX defaults to <release>/text/sites) also selects the backend;
 #   it wins over SEARCH_SITES_BACKEND when both are set.
-SITES_BACKEND = (os.environ.get("SEARCH_WEB_BACKEND") or os.environ.get("SEARCH_SITES_BACKEND") or "postgres").strip().lower()
-SITES_INDEX = _release_root(os.environ.get("SEARCH_SITES_INDEX", "/data/sites-tantivy"))
+# Unset: the release's web index when it has one (text/sites/sites), else no web lists, as a release without it always had.
+SITES_BACKEND = (os.environ.get("SEARCH_WEB_BACKEND") or os.environ.get("SEARCH_SITES_BACKEND")
+                 or ("tantivy-release" if os.path.isdir(os.path.join(os.environ.get("SEARCH_SITES_INDEX") or os.path.join(RELEASE_DIR, "text", "sites"), "sites"))
+                     else "none")).strip().lower()
 SITES_HEAD_N = 50          # SITES_SQL takes 50 from each of the head and full indexes
 ANCHOR_DOCS_N = 20         # ANCHORS_SQL weighs the best 20 anchor documents
 
@@ -608,23 +561,19 @@ def popularity(tranco: int | None, cc_hc_pos: int | None) -> float:
             + 0.10 * max(0.0, 18 - math.log(cc_hc_pos or 100_000_000)))
 
 
-class PgWebText:
-    """The site, page and anchor lists as they always were: pg_textsearch over docs,
-    page_docs, anchor_docs and anchors."""
-    name = "postgres"
+class NoWebText:
+    """The site, page and anchor lists of a release that has no text/sites: empty (SEARCH_WEB_BACKEND=none, the default
+    then). _search asks for these lists only when the table list names them, which it does not here."""
+    name = "none"
 
     def sites(self, q, k, hw, stored=frozenset(), bv="full"):
-        return _rows(with_text(_body_sql(SITES_SQL, "docs", bv), stored),
-                     {"q": q, "k": k, "strong": STRONG_BM25, "hw": hw})
+        return []
 
     def pages(self, q, k, stored=frozenset(), bv="full"):
-        return _rows(with_text(_body_sql(PAGES_SQL, "page_docs", bv), stored), {"q": q, "k": k})
+        return []
 
     def anchors(self, q, k):
-        return _rows(ANCHORS_SQL, {"q": q, "k": k})
-
-    def exact_anchor(self, key):
-        return _rows(EXACT_ANCHOR_SQL, {"q": key})
+        return []
 
 
 class _TvIndex:
@@ -656,97 +605,12 @@ class _TvIndex:
         return [(float(s), self.searcher.doc(a)) for s, a in self.searcher.search(tv.Query.boolean_query(parts), k).hits]
 
 
-def _txt(d, field: str) -> str:
-    return bytes(d[field][0]).decode("utf-8", "replace")
-
-
-class TantivyWebText:
-    """The same four lists from Tantivy indexes. BM25 statistics include the rows Postgres
-    indexes but filters out (fetch errors), so document counts and lengths match its index;
-    the popularity factor and head/full combination are SITES_SQL's, in Python."""
-    name = "tantivy"
-
-    def __init__(self, root: str):
-        import tantivy
-        self.tv = tantivy
-        self.ix = {kind: _TvIndex(tantivy, os.path.join(root, kind))
-                   for kind in ("sites", "pages", "anchor_docs", "anchors")}
-        self.num_docs = {kind: ix.searcher.num_docs for kind, ix in self.ix.items()}
-        self.analyzers = {kind: ix.analyzer_name for kind, ix in self.ix.items() if kind != "anchors"}
-
-    def terms(self, q: str, kind: str = "sites") -> list[str]:
-        """The query analysed the way index `kind` analysed its text."""
-        seen: list[str] = []
-        for t in self.ix[kind].analyzer.analyze(q):
-            if t not in seen:
-                seen.append(t)
-        return seen
-
-    def sites(self, q, k, hw, stored=frozenset(), bv="full"):
-        terms = self.terms(q)
-        if not terms:
-            return []
-        with stage("sites_tv"):
-            ix = self.ix["sites"]
-            hits: dict[str, list] = {}           # domain -> [head bm25, full bm25, doc]
-            for slot, field in ((0, "head"), (1, "body")):
-                for score, d in ix.bm25(field, terms, SITES_HEAD_N, exclude="err"):
-                    h = hits.setdefault(d["domain"][0], [0.0, 0.0, d])
-                    h[slot] = max(h[slot], score)
-            rows = []
-            for hb, fb, d in hits.values():
-                bm25 = hw * hb + fb
-                score = bm25 * popularity(d["tranco"][0], d["cchc"][0]) if bm25 >= STRONG_BM25 else bm25
-                rows.append((_txt(d, "url"), _txt(d, "title"), _txt(d, "desc"), bm25, score))
-            rows.sort(key=lambda r: r[4], reverse=True)
-            return rows[:k]
-
-    def pages(self, q, k, stored=frozenset(), bv="full"):
-        terms = self.terms(q, "pages")
-        if not terms:
-            return []
-        with stage("pages_tv"):
-            return [(_txt(d, "url"), _txt(d, "title"), _txt(d, "desc"), score)
-                    for score, d in self.ix["pages"].bm25("body", terms, k, exclude="err")]
-
-    def anchors(self, q, k):
-        terms = self.terms(q, "anchor_docs")
-        if not terms:
-            return []
-        with stage("anchors_tv"):
-            rows = [(_txt(d, "url"), _txt(d, "title"), _txt(d, "desc"),
-                     score * popularity(d["tranco"][0], d["cchc"][0]))
-                    for score, d in self.ix["anchor_docs"].bm25("body", terms, ANCHOR_DOCS_N)
-                    if not d["nodoc"][0]]          # no fetched page: ANCHORS_SQL's join drops it
-            rows.sort(key=lambda r: r[3], reverse=True)
-            return rows[:k]
-
-    def exact_anchor(self, key):
-        tv = self.tv
-        with stage("exact_anchor_tv"):
-            ax = self.ix["anchors"]
-            res = ax.searcher.search(tv.Query.term_query(ax.schema, "anchor", key), 2,
-                                     order_by_field="sources", order=tv.Order.Desc)
-            out = []
-            sx = self.ix["sites"]
-            for _s, a in res.hits:
-                d = ax.searcher.doc(a)
-                domain = d["domain"][0]
-                site = sx.searcher.search(tv.Query.boolean_query([
-                    (tv.Occur.Must, tv.Query.term_query(sx.schema, "domain", domain)),
-                    (tv.Occur.MustNot, tv.Query.term_query(sx.schema, "err", 1))]), 1).hits
-                if site:
-                    s = sx.searcher.doc(site[0][1])
-                    out.append((domain, d["sources"][0], _txt(s, "url"), _txt(s, "title"), _txt(s, "desc")))
-            return out
-
-
 class TantivyReleaseWebText:
     """The site, page and anchor lists from the release's own indexes (SEARCH-RELEASE-FORMAT, the web text
     indexes): text/sites/sites (head + body), pages (body), anchors (body), each holding only the registry's
     `doc_id`. A hit becomes a row through the release lookups, like TantivyReleaseWikiText: url and title from
     the registry (a page's url is its host origin + path), a site's description from lookup.sqlite, the
-    popularity factor from signals.bin (tranco, cc_hc). Needs SEARCH_LOOKUP_BACKEND=release.
+    popularity factor from signals.bin (tranco, cc_hc).
     What the release does not carry, said out loud rather than answered empty:
       - exact_anchor(): from anchor-phrases.sqlite (its own licence file); a release without it raises.
       - a page's description: pages ship words only (ADR-059), so a page row has an empty description.
@@ -763,10 +627,7 @@ class TantivyReleaseWebText:
 
     @staticmethod
     def _lk():
-        lk = lookups()
-        if lk is None or lk.name != "release":
-            raise RuntimeError("SEARCH_WEB_BACKEND=tantivy-release needs SEARCH_LOOKUP_BACKEND=release")
-        return lk
+        return lookups()
 
     def terms(self, q: str, kind: str = "sites") -> list[str]:
         seen: list[str] = []
@@ -1017,17 +878,14 @@ def web_text():
     if _web_text is None:
         with _wiki_text_lock:
             if _web_text is None:
-                if SITES_BACKEND == "tantivy":
-                    b = TantivyWebText(SITES_INDEX)
-                    print(f"site/page/anchor lists: tantivy {SITES_INDEX} {b.num_docs} {b.analyzers}", flush=True)
-                elif SITES_BACKEND == "tantivy-release":
+                if SITES_BACKEND == "tantivy-release":
                     path = os.environ.get("SEARCH_SITES_INDEX") or os.path.join(RELEASE_DIR, "text", "sites")
                     b = TantivyReleaseWebText(path)
                     print(f"site/page/anchor lists: tantivy-release {path} {b.num_docs} {b.analyzers}", flush=True)
-                elif SITES_BACKEND == "postgres":
-                    b = PgWebText()
+                elif SITES_BACKEND == "none":                    # no web lists (the router has no tables for them)
+                    b = NoWebText()
                 else:
-                    raise ValueError(f"SEARCH_WEB_BACKEND/SEARCH_SITES_BACKEND={SITES_BACKEND!r}: want postgres, tantivy or tantivy-release")
+                    raise ValueError(f"SEARCH_WEB_BACKEND/SEARCH_SITES_BACKEND={SITES_BACKEND!r}: want tantivy-release or none")
                 _web_text = b
     return _web_text
 
@@ -1460,8 +1318,11 @@ def kind_vectors(c):
 
 
 def related_results(rows) -> list[dict]:
+    # A row with no title is a related article the release no longer has: a card's "r" list keeps naming a page the daily tombstoned, and the
+    # release backend answers (None, None) for it (registry has no row). RELATED_SQL's JOIN on wiki_docs drops such a row on the Postgres path; here it
+    # is dropped too (6% of names, "indonesia", answered 503 on `None.replace`). The rows that stay score as if it had never been there.
     out = []
-    for i, (title, lead) in enumerate(rows):
+    for i, (title, lead) in enumerate(r for r in rows if r[0] is not None):
         r = _wiki(title, lead, RELATED_SCORE - i)
         r["related"] = True
         out.append(r)
@@ -2136,9 +1997,7 @@ def place_exact(q: str) -> dict | None:
 # independent lists run side by side, and a short result cache for repeated queries
 # (the start page asks again on every keystroke).
 # ---------------------------------------------------------------------------
-POOL_MAX = int(os.environ.get("SEARCH_POOL_MAX", "12"))
-_pool: list = []
-_pool_lock = start_trace.lock("conn_pool")
+_pool_lock = start_trace.lock("conn_pool")          # guards the news file connections below
 START_TRACE = start_trace.ON
 _CPUS = (len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()) or 2      # the CPUs this process may use (taskset, cpuset), not the machine's
 import warmplan as _warmplan
@@ -2146,25 +2005,28 @@ _WORKERS = int(os.environ.get("SEARCH_WORKERS") or (4 if _warmplan.small_machine
 _EXEC = start_trace.pool(_WORKERS, "q")      # follows the CPU: 12 workers on 2 cores only queue behind each other      # a plain ThreadPoolExecutor unless SEARCH_START_TRACE=1
 
 
-# 2 s serves people; the box bench (deploy.sh box-api-up) raises it so a cold candidate
-# database answers slowly instead of failing the eval — without bulk-warming it, which
-# evicts the live index from indexhost's shared cache (live search broke that way, 2026-09-26).
-STATEMENT_TIMEOUT_MS = int(os.environ.get("SEARCH_STATEMENT_TIMEOUT_MS", "2000"))
+# Postgres serving is gone (ADR-063 made the engine file-only, the owner retired the database 2026-11-13): the
+# engine reads a release folder, and the settings that selected the database are refused rather than ignored, so a
+# setup that still carries one fails at start with the reason instead of quietly serving something else.
+def _refuse_removed_settings() -> None:
+    removed = (("SEARCH_POSTGRES", ("on",), "off"), ("SEARCH_LOOKUP_BACKEND", ("postgres", "sqlite"), "release"),
+               ("SEARCH_WIKI_BACKEND", ("postgres", "tantivy"), "tantivy-release"),
+               ("SEARCH_WEB_BACKEND", ("postgres", "tantivy"), "tantivy-release"),
+               ("SEARCH_SITES_BACKEND", ("postgres", "tantivy"), "tantivy-release"),
+               ("SEARCH_SEM_BACKEND", ("postgres",), "ivf"), ("SEARCH_NEWS_BACKEND", ("postgres",), "sqlite"))
+    for name, values, use in removed:
+        v = os.environ.get(name, "").strip().lower()
+        if v in values:
+            raise SystemExit(f"{name}={v}: serving from Postgres was removed; the engine reads the release files. "
+                             f"Unset it or set {name}={use}")
 
 
-# SEARCH_POSTGRES=off (ADR-063, the home engine): the engine opens no database. Needs the release
-# lookups and the Tantivy Wikipedia list; the site/page/anchor lists come from the release only with
-# SEARCH_WEB_BACKEND=tantivy-release, meaning search only with SEARCH_SEM_BACKEND=ivf.
-POSTGRES = os.environ.get("SEARCH_POSTGRES", "on").strip().lower()
-if POSTGRES not in ("on", "off"):
-    raise SystemExit(f"SEARCH_POSTGRES={POSTGRES!r}: want on or off")
-if POSTGRES == "off" and (os.environ.get("SEARCH_LOOKUP_BACKEND", "postgres").strip().lower() != "release"
-                          or WIKI_BACKEND != "tantivy-release"):
-    raise SystemExit("SEARCH_POSTGRES=off needs SEARCH_LOOKUP_BACKEND=release and SEARCH_WIKI_BACKEND=tantivy-release")
+_refuse_removed_settings()
 
 
-class NoPostgres(getattr(psycopg, "Error", Exception)):
-    """A statement with no release port while SEARCH_POSTGRES=off: handled where a database error is."""
+class NoPostgres(DbError):
+    """A statement with no release port: handled where a database error is. (The name is from the Postgres days; tests,
+    the kind-vectors check and stage_local know it.)"""
 
 
 NO_POSTGRES_MISSES: set = set()          # statements with no release port (logged once, answered empty; tests assert none)
@@ -2179,7 +2041,7 @@ def _no_postgres(sql: str) -> NoPostgres:
 
 
 def release_text_tables() -> frozenset:
-    """With no Postgres: the text lists the release serves, under the table names _search asks for.
+    """The text lists the release serves, under the table names _search asks for.
     `anchors` (the exact-anchor list) only when the release carries anchor-phrases.sqlite."""
     t = {"wiki_docs"}
     if SITES_BACKEND == "tantivy-release":
@@ -2189,123 +2051,46 @@ def release_text_tables() -> frozenset:
     return frozenset(t)
 
 
-def _new_conn():
-    c = psycopg.connect(connect_timeout=2, autocommit=True, options=f"-c statement_timeout={STATEMENT_TIMEOUT_MS}")
-    if OWN_RANK_TSV:
-        _temp_own_rank(c)
-    return c
-
-
-# SEARCH_SITE_RANK=own on the POSTGRES engine is a compatibility shim: the serving database has no own rank, and
-# none is added to it. SEARCH_OWN_RANK_TSV (own_rank.py's own_rank.tsv) is loaded into TEMP tables of every pooled
-# connection (own_rank, nav_sites_own, host_nav_own), which vanish with the connection. The release engine needs
-# none of this: it reads site.own_rank from signals.bin.
-OWN_RANK_TSV = os.environ.get("SEARCH_OWN_RANK_TSV", "")
-if SITE_RANK == "own" and os.environ.get("SEARCH_LOOKUP_BACKEND", "postgres").strip().lower() == "postgres" and not OWN_RANK_TSV:
-    raise SystemExit("SEARCH_SITE_RANK=own on the Postgres engine needs SEARCH_OWN_RANK_TSV=<own_rank.tsv>")
-if SITE_RANK == "own":
+if SITE_RANK == "own":                    # the release carries site.own_rank in signals.bin: nothing to load
     CONFIDENT_RANK = confident_rank_for(True)
 
 
-def _temp_own_rank(c) -> None:
-    c.execute("CREATE TEMP TABLE own_rank (host text PRIMARY KEY, domain text, rank integer, cc_pos integer, basis text)")
-    with open(OWN_RANK_TSV, "rb") as f, c.cursor().copy("COPY own_rank FROM STDIN") as cp:
-        while chunk := f.read(1 << 20):
-            cp.write(chunk)
-    c.execute("""CREATE TEMP TABLE nav_sites_own AS
-        SELECT o.host, k AS key, o.rank, o.domain FROM own_rank o
-        CROSS JOIN LATERAL (SELECT replace(left(o.host, greatest(0, length(o.host) - length(o.domain) - 1)), '.', '') AS sub,
-                                   split_part(o.domain, '.', 1) AS dl) x
-        CROSS JOIN LATERAL unnest(CASE WHEN o.host = o.domain THEN ARRAY[x.dl] ELSE ARRAY[x.sub || x.dl, x.dl || x.sub] END) k""")
-    c.execute("CREATE INDEX ON nav_sites_own (key, rank)")
-    c.execute("CREATE INDEX ON nav_sites_own (host)")
-    if c.execute("SELECT to_regclass('public.host_nav')").fetchone()[0]:
-        c.execute("""CREATE TEMP TABLE host_nav_own AS SELECT h.key, h.url, h.title, h.description, o.rank
-            FROM host_nav h JOIN own_rank o ON o.host = split_part(split_part(h.url, '//', 2), '/', 1)""")
-    else:
-        c.execute("CREATE TEMP TABLE host_nav_own (key text, url text, title text, description text, rank integer)")
-
-
 # ---------------------------------------------------------------------------
-# Lookup backend (T4, ADR-063), beside the text-list interface: every exact / structured
-# lookup (places, suggestions, typo correction, cards, facts, accounts, nav, kinds, stocks,
-# the tier-4 fuzzy fallbacks) is answered by one backend.
-#   SEARCH_LOOKUP_BACKEND=postgres | sqlite   SEARCH_LOOKUP_DB=<lookup.sqlite>
-#   SEARCH_TYPO_INDEX=<Tantivy index of the suggestion keys, built beside the file>
-# postgres (default, unchanged): the SQL constants below, on the serving database.
-# sqlite: lookups_sqlite.SqliteLookups answers the same constants with the same rows; a
-# pooled connection becomes a LookupRouter that sends lookups there and everything else (text
-# and vector lists) to Postgres. A lookup with no SQLite port raises, never quietly asks
-# Postgres (an A/B would compare A with A). sqlite3/tantivy are imported for that backend only.
+# Lookups (T4, ADR-063): every exact / structured lookup (places, suggestions, typo correction, cards, facts, accounts,
+# nav, kinds, stocks, the tier-4 fuzzy fallbacks) is answered from the release folder (SEARCH-RELEASE-FORMAT.md, format
+# v1): lookup.sqlite with names / cards keyed by doc_id, places-osm.sqlite, registry.sqlite, signals.bin, text/typo.
+# The SQL constants below are the keys the release lookups answer by (lookups_release.ReleaseLookups.h), and the news
+# statements' keys (news_sqlite.register): the text is the statement's name, not something a database runs.
 # ---------------------------------------------------------------------------
-LOOKUP_BACKEND = os.environ.get("SEARCH_LOOKUP_BACKEND", "postgres").strip().lower()
-# release: a release folder in format v1 (SEARCH-RELEASE-FORMAT.md) — lookup.sqlite with names /
-# cards keyed by doc_id, places-osm.sqlite, registry.sqlite, signals.bin, text/typo
-RELEASE_DIR = _release_root(os.environ.get("SEARCH_RELEASE_DIR", "/data/release"))   # BASE or BASE/current: the release `current` names at start
-LOOKUP_DB = os.environ.get("SEARCH_LOOKUP_DB", "/data/lookup/lookup.sqlite")
-TYPO_INDEX = os.environ.get("SEARCH_TYPO_INDEX", "/data/lookup/typo-keys")
+# RELEASE_DIR (BASE or BASE/current resolved at start) is set above, next to _release_root: the switch defaults read it
 _lookups = None
 _lookups_lock = start_trace.lock("lookups")
 
 
 def lookups():
-    """The SQLite lookup backend, opened once; None for Postgres. A file or typo index that
-    will not open stops the start."""
+    """The release lookups, opened once. A file or typo index that will not open stops the start."""
     global _lookups, CONFIDENT_RANK
-    if LOOKUP_BACKEND == "postgres":
-        return None
-    if LOOKUP_BACKEND not in ("sqlite", "release"):
-        raise ValueError(f"SEARCH_LOOKUP_BACKEND={LOOKUP_BACKEND!r}: want postgres, sqlite or release")
     if _lookups is None:
         with _lookups_lock:
             if _lookups is None:
-                if LOOKUP_BACKEND == "release":
-                    import lookups_release
-                    b = lookups_release.ReleaseLookups(RELEASE_DIR, sys.modules[__name__])
-                    print(f"lookups: release {RELEASE_DIR} ({b.release_id}), {len(b.tables)} tables, "
-                          f"typo index {b.typo_keys} keys", flush=True)
-                    own = bool(getattr(b.sig, "own", False))
-                    CONFIDENT_RANK = confident_rank_for(own)
-                    print(f"site rank: {'own' if own else 'tranco'}, popular up to rank {CONFIDENT_RANK}", flush=True)
-                else:
-                    import lookups_sqlite
-                    b = lookups_sqlite.SqliteLookups(LOOKUP_DB, sys.modules[__name__], TYPO_INDEX)
-                    print(f"lookups: sqlite {LOOKUP_DB}, {len(b.tables)} tables, typo index {TYPO_INDEX} "
-                          f"({b.typo_keys} keys)", flush=True)
+                import lookups_release
+                b = lookups_release.ReleaseLookups(RELEASE_DIR, sys.modules[__name__])
+                print(f"lookups: release {RELEASE_DIR} ({b.release_id}), {len(b.tables)} tables, "
+                      f"typo index {b.typo_keys} keys", flush=True)
+                own = bool(getattr(b.sig, "own", False))
+                CONFIDENT_RANK = confident_rank_for(own)
+                print(f"site rank: {'own' if own else 'tranco'}, popular up to rank {CONFIDENT_RANK}", flush=True)
                 _lookups = b
     return _lookups
 
 
 @contextlib.contextmanager
 def _conn():
-    """A pooled connection. Session settings (SET pg_trgm…, hnsw.ef_search) are reset on
-    return so no query sees another's; a connection that errored is closed, not reused.
-    SEARCH_POSTGRES=off: no Postgres at all — every statement goes to the release."""
-    if POSTGRES == "off":
-        import lookups_sqlite
-        yield lookups_sqlite.LookupRouter(None, lookups(), _TABLES_SQL, release_text_tables(),
-                                          {_STORED_SQL: [], _GEN_SQL: [(lookups().release_id,)]}, _no_postgres)
-        return
-    with _pool_lock:
-        c = _pool.pop() if _pool else None
-    if c is None or c.closed or c.broken:
-        c = _new_conn()
-    try:
-        lk = lookups()
-        if lk is None:
-            yield c
-        else:
-            import lookups_sqlite
-            yield lookups_sqlite.LookupRouter(c, lk, _TABLES_SQL)
-        c.execute("RESET ALL")
-    except BaseException:
-        c.close()
-        raise
-    with _pool_lock:
-        if len(_pool) < POOL_MAX:
-            _pool.append(c)
-            return
-    c.close()
+    """The one connection search_api asks for: a router that answers every statement from the release (the lookups, and
+    the text lists the release serves). A statement the release has no port for is logged once and answers no rows."""
+    import lookups_sqlite
+    yield lookups_sqlite.LookupRouter(lookups(), _TABLES_SQL, release_text_tables(),
+                                      {_STORED_SQL: [], _GEN_SQL: [(lookups().release_id,)]}, _no_postgres)
 
 
 # Where a request's time goes (2026-09-26): each step adds its milliseconds to the request's
@@ -2380,23 +2165,12 @@ def trace_run(tr: list[dict], q: str) -> list[dict]:
     return tr[pick + 1:end]
 
 
-def _drop_pool() -> None:
-    """After a serve swap every pooled connection is dead (pg_terminate_backend)."""
-    global _gen
-    with _pool_lock:
-        dead, _pool[:] = list(_pool), []
-    for c in dead:
-        c.close()
-    _gen = (_NEVER, None)                        # the new snapshot: cached results are stale
-
-
 # ---------------------------------------------------------------------------
 # The news box (2026-09-25): headlines from the approved feeds (news/poller.py keeps them
 # in the `news` database). "iran" -> the latest stories about Iran, one line per story
 # with every outlet that ran it. Only when the query really is in the news: all its
 # words in the headline or summary, NEWS_MIN_ITEMS of them in NEWS_HOURS.
 # ---------------------------------------------------------------------------
-NEWS_DB = os.environ.get("SEARCH_NEWS_DB", "news")
 NEWS_HOURS = 48
 NEWS_HALF_LIFE_H = 12.0        # a story's weight halves every 12 hours
 NEWS_MIN_ITEMS = 1              # one story is a box ("include latest even if they don't meet
@@ -2434,33 +2208,27 @@ MINE_N = 5
 MINE_ROWS = 200
 MINE_HALF_LIFE_H = 24.0 * 365      # of two equal matches the newer leads; an old exact match still shows
 _news_pool: list = []
-# The weather tables (wx_*, the home forecast) live in the news database on a box; a dev engine whose
-# NEWS_DB is its own (news_mine: only the feeds ⚙ configures) points SEARCH_WX_DB at the shared one
-WX_DB = os.environ.get("SEARCH_WX_DB") or NEWS_DB
 _wx_pool: list = []
-# A host without Postgres (search.logout.cloud, ADR-063) keeps news + wx_* in one SQLite file that its
-# poller and wxall write (NEWS_SQLITE there); every query below has its SQLite form in news_sqlite.
-NEWS_BACKEND = os.environ.get("SEARCH_NEWS_BACKEND", "postgres")
+# News + wx_* (the weather tables, the home forecast) are one SQLite file that the poller and wxall write
+# (search.logout.cloud, ADR-063); every query below has its SQLite form in news_sqlite.
 NEWS_SQLITE = os.environ.get("SEARCH_NEWS_SQLITE", "")
-WX_SQLITE = os.environ.get("SEARCH_WX_SQLITE") or NEWS_SQLITE      # like SEARCH_WX_DB: weather from a shared file
-if NEWS_BACKEND not in ("postgres", "sqlite") or (NEWS_BACKEND == "sqlite" and not NEWS_SQLITE):
-    raise SystemExit(f"SEARCH_NEWS_BACKEND={NEWS_BACKEND!r}: want postgres, or sqlite with SEARCH_NEWS_SQLITE=<file>")
+NEWS_BACKEND = os.environ.get("SEARCH_NEWS_BACKEND") or ("sqlite" if NEWS_SQLITE else "off")   # off: no news store
+WX_SQLITE = os.environ.get("SEARCH_WX_SQLITE") or NEWS_SQLITE      # weather from another file than the news (a dev engine)
+if NEWS_BACKEND not in ("sqlite", "off") or (NEWS_BACKEND == "sqlite" and not NEWS_SQLITE):
+    raise SystemExit(f"SEARCH_NEWS_BACKEND={NEWS_BACKEND!r}: want sqlite with SEARCH_NEWS_SQLITE=<file>, or off")
 # A second news file read beside the first: the user's own feeds and personal sources (⚙), when their
 # pollers keep them apart from the approved list's file (indexhost's dev engine: state/news-mine.sqlite beside
 # indexhost's news.sqlite). Headlines and games only. Unset (the public site, a box with one file): never opened.
-# SQLite only: nothing polls into a second Postgres news database any more.
 NEWS_EXTRA = os.environ.get("SEARCH_NEWS_SQLITE_EXTRA", "") if NEWS_BACKEND == "sqlite" else ""
 _news_extra_pool: list = []
 
 
-def _news_connect(dbname: str, wx: bool = False):
-    """A connection to the news database: Postgres `dbname`, or the news file (one file holds both)."""
+def _news_connect(wx: bool = False):
+    """A connection to the news file (one file holds the news and the weather)."""
     if NEWS_BACKEND == "sqlite":
         import news_sqlite
         return news_sqlite.NewsSqlite(WX_SQLITE if wx else NEWS_SQLITE)
-    if POSTGRES == "off":                 # no database at all: no news store unless the news file is set
-        raise NoPostgres("news: SEARCH_POSTGRES=off and no SEARCH_NEWS_BACKEND=sqlite")
-    return psycopg.connect(dbname=dbname, connect_timeout=2, autocommit=True, options="-c statement_timeout=1500")
+    raise NoPostgres("news: no news file (SEARCH_NEWS_SQLITE)")      # an engine with no news store: callers show no news
 
 
 def _news_extra_connect():
@@ -2479,7 +2247,7 @@ def _news_extra_rows(sql: str, params: dict) -> list:
         if c is None or c.closed or c.broken:
             c = _news_extra_connect()
         rows = c.execute(sql, params).fetchall()
-    except psycopg.Error:
+    except DbError:
         if c is not None:
             c.close()
         return []
@@ -3248,12 +3016,12 @@ def almanac_answer(q: str) -> dict | None:
     if not p:
         return None
     where = None
-    pool = _news_pool if (WX_SQLITE == NEWS_SQLITE if NEWS_BACKEND == "sqlite" else WX_DB == NEWS_DB) else _wx_pool
+    pool = _news_pool if WX_SQLITE == NEWS_SQLITE else _wx_pool
     with _pool_lock:
         c = pool.pop() if pool else None
     try:
         if c is None or c.closed or c.broken:
-            c = _news_connect(WX_DB, wx=True)
+            c = _news_connect(wx=True)
         where = _almanac_town(c, p["place"], world=p["kind"] not in ("tide", "frost"))      # tides and frost dates: US stations only
     except Exception:                                   # no town table (a box without the weather data): no US place
         if c is not None:
@@ -3412,6 +3180,23 @@ def prefer_facts(ans: dict | None, card: dict | None) -> dict | None:
     is for the same article and that kind's property; otherwise the older box's answer, untouched."""
     if (FACTS_OVER_BOX and ans and card and card.get("answer") and ans.get("question") in FACTS_OVER
             and card.get("property") == FACTS_OVER[ans["question"]] and card.get("url") == ans.get("url")):
+        return card
+    return ans
+
+
+# A person's height: the older box and the facts card both answer from Wikidata, under a link to the Wikipedia
+# article, which can state another number (Cam Skattebo: Wikidata 5 ft 11 in, the infobox 5 ft 9 in). When the facts
+# file holds the article's number (facts_build --article-values) and it differs by an inch or more, the facts card for
+# the SAME article leads with it and says what Wikidata lists (source "Wikipedia"); otherwise the older box stays.
+FACTS_ARTICLE = {"height": "P2048"}
+
+
+def prefer_article(ans: dict | None, card: dict | None) -> dict | None:
+    """The answer box to show for a kind in FACTS_ARTICLE: the facts card when it is for the same article and property
+    and its figure is the article's own (card["source"] == "Wikipedia"); otherwise the older box's answer, untouched."""
+    if (FACTS_OVER_BOX and ans and card and card.get("answer") and ans.get("question") in FACTS_ARTICLE
+            and card.get("property") == FACTS_ARTICLE[ans["question"]] and card.get("source") == "Wikipedia"
+            and card.get("url") == ans.get("url")):
         return card
     return ans
 
@@ -3654,9 +3439,9 @@ def _news_rows(sql: str, params: dict) -> list[tuple]:
         c = _news_pool.pop() if _news_pool else None
     try:
         if c is None or c.closed or c.broken:
-            c = _news_connect(NEWS_DB)
+            c = _news_connect()
         rows = c.execute(sql, params).fetchall()
-    except psycopg.Error:
+    except DbError:
         if c is not None:
             c.close()
         return []
@@ -4047,13 +3832,13 @@ def weather(q: str) -> dict | None:
     where = None if focus else weather_place(q)
     if not focus and not where:
         return None
-    pool = _news_pool if (WX_SQLITE == NEWS_SQLITE if NEWS_BACKEND == "sqlite" else WX_DB == NEWS_DB) else _wx_pool
+    pool = _news_pool if WX_SQLITE == NEWS_SQLITE else _wx_pool
     with _pool_lock:
         c = pool.pop() if pool else None
     out = None
     try:
         if c is None or c.closed or c.broken:
-            c = _news_connect(WX_DB, wx=True)
+            c = _news_connect(wx=True)
         away = weather_point(_near.get())
         if where:
             out = town_weather(c, where[0], where[1], where[2], dt.datetime.now(dt.timezone.utc), _near.get())
@@ -4068,7 +3853,7 @@ def weather(q: str) -> dict | None:
                 out["stale"] = dt.datetime.now(dt.timezone.utc) - updated > WEATHER_STALE
                 if "radar" not in out and HOME and (r := radar_station(HOME[0], HOME[1])):
                     out["radar"] = r
-    except psycopg.Error:
+    except DbError:
         if c is not None:
             c.close()
         return None
@@ -4101,17 +3886,17 @@ _airports_lock = threading.Lock()
 
 
 def _wx_rows(sql: str, params: dict):
-    """One query on the store that holds wx_* (the news store, or SEARCH_WX_DB / SEARCH_WX_SQLITE); None when it
+    """One query on the store that holds wx_* (the news store, or SEARCH_WX_SQLITE); None when it
     cannot be read (no such table, the store is away), [] when it has no such row."""
-    shared = (WX_SQLITE == NEWS_SQLITE) if NEWS_BACKEND == "sqlite" else (WX_DB == NEWS_DB)
+    shared = WX_SQLITE == NEWS_SQLITE
     idle = _news_pool if shared else _wx_pool
     with _pool_lock:
         conn = idle.pop() if idle else None
     try:
         if conn is None or conn.closed or conn.broken:
-            conn = _news_connect(dbname=WX_DB, wx=True)
+            conn = _news_connect(wx=True)
         got = conn.execute(sql, params).fetchall()
-    except psycopg.Error:
+    except DbError:
         if conn is not None:
             conn.close()
         return None
@@ -4229,9 +4014,9 @@ def _sports_rows(sql: str, params: dict) -> list:
         c = _news_pool.pop() if _news_pool else None
     try:
         if c is None or c.closed or c.broken:
-            c = _news_connect(NEWS_DB)
+            c = _news_connect()
         rows = c.execute(sql, params).fetchall()
-    except psycopg.Error:
+    except DbError:
         if c is not None:
             c.close()
         return []
@@ -4251,9 +4036,9 @@ def sports(q: str) -> list[dict]:
         c = _news_pool.pop() if _news_pool else None
     try:
         if c is None or c.closed or c.broken:
-            c = _news_connect(NEWS_DB)
+            c = _news_connect()
         rows = c.execute(SPORTS_SQL, {"k": keys}).fetchall()
-    except psycopg.Error:
+    except DbError:
         if c is not None:
             c.close()
         return pick_games(_news_extra_rows(SPORTS_SQL, {"k": keys}))     # the user's own sources still answer
@@ -4599,7 +4384,7 @@ PARTS_ON = frozenset(x.strip() for x in os.environ.get("SEARCH_PARTS", "").split
 # Settings that change speed, capacity or logging, never an answer: named so a part's key is the same on every machine
 PARTS_SPEED_ONLY = ("SEARCH_START_TRACE", "SEARCH_BG_QUIET_S", "SEARCH_COLD_BUDGET_S", "SEARCH_CACHE_MAX", "SEARCH_CACHE_STATIC_TTL_S", "SEARCH_CACHE_TTL_S", "SEARCH_CE_THREADS", "SEARCH_COMPUTE_CACHE",
                     "SEARCH_FINISHED", "SEARCH_FINISHED_MAX_AGE_S", "SEARCH_OV_CACHE", "SEARCH_ORT_PREPACK", "SEARCH_ORT_SPIN",
-                    "SEARCH_PARTS", "SEARCH_POOL_MAX", "SEARCH_STATEMENT_TIMEOUT_MS", "SEARCH_STORE", "SEARCH_STORE_FOLD_CASE",
+                    "SEARCH_PARTS", "SEARCH_STORE", "SEARCH_STORE_FOLD_CASE",
                     "SEARCH_STORE_MAX_AGE_S", "SEARCH_STORE_PREV", "SEARCH_STORE_REFRESH_S", "SEARCH_WORKERS", "SEARCH_LOG",
                     "SEARCH_SQLITE_CACHE_KB", "SEARCH_MEMSTAT", "SEARCH_CACHE_FLIGHT_WAIT_S", "SEARCH_WARM_YIELD_STEP_S",
                     "SEARCH_WARM_YIELD_TOTAL_S", "SEARCH_WARM_VISITOR_WINDOW_S", "SEARCH_WARM_SLOTS_WITH_VISITORS",
@@ -4609,9 +4394,9 @@ PART_STAGES = {
     # card_build reaches no search code: its code version moves only with the card's own code and what it calls
     "card": dict(roots=("card_build",), settings=(
                            "SEARCH_ACCOUNTS_IN_CARD", "SEARCH_CARDLINKS", "SEARCH_CONFIDENT_RANK", "SEARCH_CONFIDENT_RANK_OWN",
-                           "SEARCH_LOOKUP_BACKEND", "SEARCH_LOOKUP_DB", "SEARCH_OWN_RANK_TSV", "SEARCH_POSTGRES",
+                           
                            "SEARCH_RELEASE_DIR", "SEARCH_SHORT_ENTITY_VIEWS", "SEARCH_SHORT_FLOOR", "SEARCH_SHORT_NAMES", "SEARCH_SHORT_RATIO",
-                           "SEARCH_SITE_RANK", "SEARCH_SITENAV", "SEARCH_SITES_BACKEND", "SEARCH_TYPO_INDEX", "SEARCH_WEB_BACKEND"), not_results=PARTS_SPEED_ONLY, clock_ok=PARTS_CLOCK_OK,
+                           "SEARCH_SITE_RANK", "SEARCH_SITENAV", "SEARCH_SITES_BACKEND", "SEARCH_SITES_INDEX", "SEARCH_WEB_BACKEND"), not_results=PARTS_SPEED_ONLY, clock_ok=PARTS_CLOCK_OK,
                  # the lead and the picture are the card set's (card_text.py, cards once): their code is not this stage's version
                  stop=("clean_lead", "card_image")),
     # the ranked candidates of one search: retrieval, fusion, the models (their real devices are in the key)
@@ -4627,11 +4412,11 @@ PART_STAGES = {
                            "SEARCH_KIND_EXACT_W", "SEARCH_KIND_HOME_W", "SEARCH_KIND_LEAD_W",
                            "SEARCH_KIND_LEAD_W_OPEN", "SEARCH_KIND_LIFT_CONF", "SEARCH_KIND_SIM",
                            "SEARCH_KIND_SITE_SIM", "SEARCH_LINK_SITE_LOW_GUARD", "SEARCH_LINK_SITE_MIN_SITELINKS",
-                           "SEARCH_LOOKUP_BACKEND", "SEARCH_LOOKUP_DB", "SEARCH_MODEL_DIR", "SEARCH_NEWS_BACKEND",
-                           "SEARCH_NEWS_DB", "SEARCH_NEWS_SQLITE", "SEARCH_NOMIC_DIR", "SEARCH_OFFICIAL_FIRST",
-                           "SEARCH_OFFICIAL_LEAD", "SEARCH_OWN_RANK_TSV", "SEARCH_PAGES_FUSE_K",
+                           "SEARCH_MODEL_DIR", "SEARCH_NEWS_BACKEND",
+                           "SEARCH_NEWS_SQLITE", "SEARCH_NOMIC_DIR", "SEARCH_OFFICIAL_FIRST",
+                           "SEARCH_OFFICIAL_LEAD", "SEARCH_PAGES_FUSE_K",
                            "SEARCH_PAGES_FUSE_W", "SEARCH_PIN_EXACT_ARTICLE", "SEARCH_PLACE_EXACT_KM",
-                           "SEARCH_PLACE_RADIUS_KM", "SEARCH_PLACE_UNDER_THING", "SEARCH_POSTGRES", "SEARCH_PRODUCTS",
+                           "SEARCH_PLACE_RADIUS_KM", "SEARCH_PLACE_UNDER_THING", "SEARCH_PRODUCTS",
                            "SEARCH_PRODUCT_MAKER_MIN", "SEARCH_PRODUCT_SITE_FIRST", "SEARCH_PRODUCT_TIER_WIDE",
                            "SEARCH_RANKER", "SEARCH_RELEASE_DIR", "SEARCH_RELEASE_ID", "SEARCH_RRF_K",
                            "SEARCH_SEM_BACKEND", "SEARCH_SEM_IVF", "SEARCH_SEM_PAGES_IVF",
@@ -4640,7 +4425,7 @@ PART_STAGES = {
                            "SEARCH_SITES_INDEX", "SEARCH_SITES_INTENT_MIN", "SEARCH_SITE_PAGES",
                            "SEARCH_SITE_PAGES_N", "SEARCH_SITE_PAGES_W", "SEARCH_SITE_RANK", "SEARCH_STATE_ANCHORS",
                            "SEARCH_STATE_ANCHOR_MIN", "SEARCH_STATE_ANCHOR_SOURCES", "SEARCH_STRONG_BM25",
-                           "SEARCH_TYPO_EDITS2_LEN", "SEARCH_TYPO_INDEX", "SEARCH_TYPO_KNOWN_DF",
+                           "SEARCH_TYPO_EDITS2_LEN", "SEARCH_TYPO_KNOWN_DF",
                            "SEARCH_TYPO_KNOWN_RATIO", "SEARCH_TYPO_MIN", "SEARCH_TYPO_NAMES", "SEARCH_TYPO_POP",
                            "SEARCH_TYPO_SIM", "SEARCH_TYPO_WIDE", "SEARCH_TYPO_WORDS", "SEARCH_TYPO_WORDS_FILE",
                            "SEARCH_TYPO_WORD_DF", "SEARCH_WEB_BACKEND", "SEARCH_WEB_INTENT_MIN",
@@ -4653,29 +4438,29 @@ PART_STAGES = {
                            "SEARCH_CE_DEVICE", "SEARCH_CE_DIR", "SEARCH_CE_DIR_IGPU", "SEARCH_CE_MAX_TOKENS",
                            "SEARCH_CE_TEXT", "SEARCH_CE_TOP", "SEARCH_CONFIDENT_RANK", "SEARCH_CONFIDENT_RANK_OWN",
                            "SEARCH_CURATED_FILL", "SEARCH_FACTS", "SEARCH_HOME", "SEARCH_INSTANT_LIST_FIRST", "SEARCH_INTENT_DIR",
-                           "SEARCH_LOOKUP_BACKEND", "SEARCH_LOOKUP_DB", "SEARCH_OFFICE_SITES", "SEARCH_OWN_RANK_TSV",
-                           "SEARCH_PLACE_RADIUS_KM", "SEARCH_POSTGRES", "SEARCH_RELEASE_DIR", "SEARCH_SCORE_ALL", "SEARCH_SCORE_ALL_TOP",
+                           "SEARCH_OFFICE_SITES", 
+                           "SEARCH_PLACE_RADIUS_KM", "SEARCH_RELEASE_DIR", "SEARCH_SCORE_ALL", "SEARCH_SCORE_ALL_TOP",
                            "SEARCH_SE_INDEX", "SEARCH_SE_MIN", "SEARCH_SE_POOL", "SEARCH_SE_REUSE", "SEARCH_SE_ROWS",
-                           "SEARCH_SITES_BACKEND", "SEARCH_SITES_BLOCK_WEB", "SEARCH_SITE_BRIDGE", "SEARCH_SITE_RANK",
-                           "SEARCH_SITE_SLOTS", "SEARCH_SITE_SLOTS_LEAD", "SEARCH_TYPO_INDEX", "SEARCH_WEB_BACKEND",
+                           "SEARCH_SITES_BACKEND", "SEARCH_SITES_INDEX", "SEARCH_SITES_BLOCK_WEB", "SEARCH_SITE_BRIDGE", "SEARCH_SITE_RANK",
+                           "SEARCH_SITE_SLOTS", "SEARCH_SITE_SLOTS_LEAD", "SEARCH_WEB_BACKEND",
                            "SEARCH_WEB_INTENT_MIN", "SEARCH_WEB_RERANK", "SEARCH_WEB_SIGNAL", "SEARCH_WEB_WEAK_CE",
                            "SEARCH_WIKILINKS"), not_results=PARTS_SPEED_ONLY, clock_ok=PARTS_CLOCK_OK + ("_search",),
                  runtime=lambda: base_runtime()),
     # the place searched by name and what the card says of it
     "place": dict(roots=("place_build",), settings=(
                            "SEARCH_CONFIDENT_RANK", "SEARCH_CONFIDENT_RANK_OWN", "SEARCH_HOME",
-                           "SEARCH_LOOKUP_BACKEND", "SEARCH_LOOKUP_DB", "SEARCH_OWN_RANK_TSV",
-                           "SEARCH_PLACE_EXACT_KM", "SEARCH_POSTGRES", "SEARCH_RELEASE_DIR", "SEARCH_SITES_BACKEND",
-                           "SEARCH_SITE_RANK", "SEARCH_TYPO_INDEX", "SEARCH_WEB_BACKEND"), not_results=PARTS_SPEED_ONLY, clock_ok=PARTS_CLOCK_OK),
+                           
+                           "SEARCH_PLACE_EXACT_KM", "SEARCH_RELEASE_DIR", "SEARCH_SITES_BACKEND", "SEARCH_SITES_INDEX",
+                           "SEARCH_SITE_RANK", "SEARCH_WEB_BACKEND"), not_results=PARTS_SPEED_ONLY, clock_ok=PARTS_CLOCK_OK),
     # confidence, intent and kind card: judged by the web-intent model and the kinds data
     "verdict": dict(roots=("verdict_build",), settings=(), not_results=PARTS_SPEED_ONLY, clock_ok=PARTS_CLOCK_OK + ("_search",),
                     runtime=lambda: base_runtime()),
     # does the name have branches (names_places)
     "local": dict(roots=("local_build",), settings=(
                            "SEARCH_CE_DIR", "SEARCH_CE_GOV_DIR", "SEARCH_CONFIDENT_RANK", "SEARCH_CONFIDENT_RANK_OWN",
-                           "SEARCH_LOOKUP_BACKEND", "SEARCH_LOOKUP_DB", "SEARCH_NOMIC_DIR", "SEARCH_OWN_RANK_TSV",
-                           "SEARCH_POSTGRES", "SEARCH_RELEASE_DIR", "SEARCH_SITES_BACKEND", "SEARCH_SITE_RANK",
-                           "SEARCH_TYPO_INDEX", "SEARCH_WEB_BACKEND"), not_results=PARTS_SPEED_ONLY, clock_ok=PARTS_CLOCK_OK),
+                           "SEARCH_NOMIC_DIR", 
+                           "SEARCH_RELEASE_DIR", "SEARCH_SITES_BACKEND", "SEARCH_SITES_INDEX", "SEARCH_SITE_RANK",
+                           "SEARCH_WEB_BACKEND"), not_results=PARTS_SPEED_ONLY, clock_ok=PARTS_CLOCK_OK),
     # the order of the stages and which field comes from which: finished_answer's own body, nothing it calls. Not stored; its
     # key stamps an answer. Every function it calls is either a stage above or a step whose effect is in the content the
     # next stage is keyed by (card_pre, glue_build, the curated lookup), which a re-stamp runs again.
@@ -4685,8 +4470,8 @@ if PARTS_ON - PART_STAGES.keys():
     raise SystemExit(f"SEARCH_PARTS names a stage that does not exist: {sorted(PARTS_ON - PART_STAGES.keys())}")
 def base_runtime() -> dict:
     """What only run time knows: the device each model really runs on (a GPU that failed to load falls back to the CPU
-    whatever the setting says). The cross-encoder's int8 CPU scores and its fp32 CUDA scores differ, so the device is in
-    the key of every stage that scores."""
+    whatever the setting says). The cross-encoder's fp32 scores differ in the last bits between CPU and CUDA (same list orders on 200/200
+    lists), so the device stays in the key of every stage that scores."""
     def prov(o):
         sess = getattr(o, "sess", None)
         return sess.get_providers()[0] if sess is not None else None
@@ -4786,13 +4571,17 @@ def shop_names() -> frozenset:
 # Two stores, each an ordinary result row (owner 2026-11-12: "go with A ... amazon and walmart should swap positions
 # randomly and evenly"). Which comes first is a coin toss on the name and the day: even across names and over time,
 # and the same for every request of one search in a day, so the list does not reshuffle between typing and Enter.
-SHOP_STORES = (("Amazon", "https://www.amazon.com/s?k="), ("Walmart", "https://www.walmart.com/search?q="))
+def shop_pair() -> tuple:
+    """(name, search link) of the two stores that are rows of their own: Amazon and Walmart, read from the one table."""
+    by = {x.get("id"): x for x in shop_table().get("stores", [])}
+    return tuple((by[i]["name"], by[i]["url"]) for i in ("amazon", "walmart") if i in by)
 
 
 def shop_rows(k: str, day: str | None = None) -> list[dict]:
     import hashlib
     day = day or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
-    stores = SHOP_STORES[::-1] if hashlib.sha256(f"{k}|{day}".encode()).digest()[0] & 1 else SHOP_STORES
+    pair = shop_pair()
+    stores = pair[::-1] if hashlib.sha256(f"{k}|{day}".encode()).digest()[0] & 1 else pair
     return [{"url": url + quote(k, safe=""), "title": f"Search {name} for \u201c{k}\u201d",
              "content": f"Opens {name}'s own search results for this.", "source": "shop"} for name, url in stores]
 
@@ -4826,17 +4615,66 @@ def shop_label(k: str):
 # "Nearby": our own search for that kind of shop. Only stores whose link a person has checked are switched on.
 SHOP_BOX = os.environ.get("SEARCH_SHOP_BOX", "") == "1"
 _shop_table: dict = {}
+_shop_error: list = []          # [text] when the buy section's table could not be read: shown in /readyz and /storez, never silent
+_shop_seen = [0.0, None]        # [monotonic time the store was last asked, `at` of the stored table now in _shop_table]
+SHOP_RECHECK_S = 60.0
+
+
+def _shop_swap(t: dict) -> None:
+    """Replace the table's content in place (the dict is shared); no moment where it is empty."""
+    for k in [k for k in _shop_table if k not in t]:
+        _shop_table.pop(k, None)
+    _shop_table.update(t)
+
+
+def shop_reset() -> None:
+    """A store table was taken in (the inbox): the next buy section asks the store again."""
+    _shop_seen[0] = 0.0
 
 
 def shop_table() -> dict:
-    if not _shop_table:
+    """The stores and departments the buy section uses. The stored copy (shipped as data: the lists publish, the
+    inbox) wins; the file bundled beside the engine serves until one is stored, and when neither can be read the buy
+    section is off with an ERROR line. A taken-in table is used at once; the store is also asked every minute."""
+    now = time.monotonic()
+    if _shop_table and now - _shop_seen[0] < SHOP_RECHECK_S:
+        return _shop_table
+    got = None
+    st = result_store()
+    if st is not None:
         try:
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shop_stores.json"), encoding="utf-8") as f:
-                _shop_table.update(json.load(f))
-        except (OSError, ValueError) as e:
-            print(f"shop stores: {type(e).__name__}: {e} (no buy section)", flush=True)
-            _shop_table.update(stores=[], others=[], near={})
+            got = st.get_shop()
+        except Exception:  # noqa: BLE001 - the stored copy is extra: the bundled one serves
+            got = None
+    _shop_seen[0] = now
+    if got is not None:
+        if got[0] != _shop_seen[1] or not _shop_table:
+            _shop_swap(got[1])
+            _shop_seen[1] = got[0]
+            _shop_error[:] = []
+        return _shop_table
+    if _shop_table:                                         # the bundled copy (or the last stored one) is already here
+        return _shop_table
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shop_stores.json"), encoding="utf-8") as f:
+            _shop_swap(json.load(f))
+    except (OSError, ValueError) as e:
+        msg = f"shop_stores.json {type(e).__name__}: {e}"
+        if SHOP_BOX:
+            print(f"ERROR shop stores: {msg}: the buy section is OFF although SEARCH_SHOP_BOX=1", file=sys.stderr, flush=True)
+            _shop_error[:] = [msg]
+        else:
+            print(f"shop stores: {msg} (no buy section)", flush=True)
+        _shop_swap({"stores": [], "others": [], "departments": []})
     return _shop_table
+
+
+def shop_near(t: dict, dept: str) -> str:
+    """Our own search for the kind of shop that sells a department ("hardware stores near me"), from the one department table."""
+    for d in t.get("departments", []):
+        if d.get("id") == dept:
+            return str(d.get("near") or "")
+    return ""
 
 
 def _brand_norm(text: str) -> list[str]:
@@ -4921,8 +4759,9 @@ def shop_box(q: str, day: str | None = None) -> dict | None:
     for o in sorted((o for o in t.get("others", []) if o.get("on") and dept in o["depts"]), key=toss):
         ways.setdefault(o["kind"], o)
     out += [{"kind": o["kind"], "name": o["name"], "sub": o["sub"], "url": o["url"] + quote(k, safe="")} for o in ways.values()]
-    if t.get("near", {}).get(dept):
-        out.append({"kind": "nearby", "name": "Nearby", "sub": t["near"][dept], "url": "/#q=" + quote(t["near"][dept], safe="")})
+    near = shop_near(t, dept)
+    if near:
+        out.append({"kind": "nearby", "name": "Nearby", "sub": near, "url": "/#q=" + quote(near, safe="")})
     # for the Near you list the page builds: a nearby shop whose own site is one of the switched-on stores gets a
     # "search this shop for the term" button (host -> that store's search link)
     host_of = lambda x: x.get("site") or urlsplit(x["url"]).hostname.removeprefix("www.")
@@ -5100,21 +4939,59 @@ def fin_get(q: str, full: bool) -> dict | None:
 PROVCHECK = os.environ.get("SEARCH_PROVCHECK", "0") == "1"     # off unless the builder's engine sets it: the call is not for visitors
 
 
-def provcheck(calls_json: str) -> dict:
+def stored_base_rows(args):
+    """The rows of the stored base part for these base-call arguments, stale or not (the replay compares them with what this release
+    computes), or None: no parts, no such part, or a store that does not keep stale parts apart (part_reads.install)."""
+    P, st = parts_for("base"), result_store()
+    get = getattr(st, "get_part_stored", None)
+    if P is None or get is None:
+        return None
+    try:
+        body = get("base", P.key("base", [args[0], int(args[1]), bool(args[2]), bool(args[3]), bool(args[4]), bool(args[5])]))
+    except Exception:  # noqa: BLE001 - no stored part to compare with
+        return None
+    return body.get("v") if isinstance(body, dict) else None
+
+
+def rekey_base(args) -> str:
+    """The migration (twin/loop_migrate.py): the stored base part of these base-call arguments under the release-scheme key it was built under is
+    also stored under its content key (SEARCH_IDENT=content). No model runs and nothing is computed. -> part_reads.rekey's answer, or "off"."""
+    P, st = parts_for("base"), result_store()
+    put = getattr(st, "rekey_part", None)
+    if P is None or put is None:
+        return "off"
+    import parts_ident
+    inputs = [args[0], int(args[1]), bool(args[2]), bool(args[3]), bool(args[4]), bool(args[5])]
+    if P.ident() != "content":
+        return "off"
+    return put("base", parts_ident._PLAIN.key(P, "base", inputs), P.key("base", inputs))
+
+
+def provcheck(calls_json: str, rekey: bool = False) -> dict:
     """Run the base searches a stored answer ran (its prov row's calls) under THIS release and return their hash, the same
     one cand_summary stored: equal = the retrieval and ranking of the answer is the same under this release. Retrieval, ranking
     and the cross-encoder (compute cache) only; no card, place, news or list work."""
     _warm.set(True)
+    _warm_waited.set([0.0])                                       # as _instant does for a warm request: a part key reads it, and the stored base part was keyed with it
     calls = json.loads(calls_json)
     if not isinstance(calls, list) or len(calls) > 8 or cand_summary is None:
         return {"error": "bad calls"}
-    done = []
+    if not calls:                                                 # a probe: which release does this engine run? (the loop refuses an engine on another one)
+        return {"release": os.environ.get("SEARCH_RELEASE_ID") or None}
+    if rekey:                                                     # the migration: copy stored parts to their content keys, compute nothing
+        got = [rekey_base(a) for a in calls if isinstance(a, list) and len(a) == 6 and isinstance(a[0], str) and len(a[0]) <= 200]
+        return {"rekey": got, "release": os.environ.get("SEARCH_RELEASE_ID") or None}
+    done, old = [], []
     for a in calls:
         if not (isinstance(a, list) and len(a) == 6 and isinstance(a[0], str) and len(a[0]) <= 200):
             return {"error": "bad call"}
+        old.append((a, stored_base_rows(a)))                      # read BEFORE base_part: a stale stored part is recomputed (and rewritten) by it
         done.append((a, base_part(a[0], int(a[1]), bool(a[2]), bool(a[3]), bool(a[4]), bool(a[5]))))
     h, _t, _c = cand_summary(done)
-    return {"hash": h}
+    out = {"hash": h, "order_hash": cand_order_hash(done)}
+    if all(rows is not None for _a, rows in old):
+        out["old_order_hash"] = cand_order_hash(old)                # what the stored parts said: equal to order_hash = the same visible retrieval
+    return out
 
 
 def prov_put(q: str, full: bool) -> bool:
@@ -5184,6 +5061,10 @@ def store_inbox_once() -> list:
                 c = st.import_dept(p)                            # shopping departments (2026-11-13): not tied to a release
                 if any(c.values()):
                     n = dict(n, **{f"dept_{k}": v for k, v in c.items()})
+            c = st.import_shop(p)                            # the stores table: data, not code; used at once, no restart
+            if any(c.values()):
+                n = dict(n, **{f"shop_{k}": v for k, v in c.items()})
+                shop_reset()
             if CURATED_RELEASE:                              # curated answers ride the same inbox (2026-11-05)
                 c = st.import_cards(p, CURATED_RELEASE)                  # the card set (cards once): lead and picture per subject; a base carries it too
                 if any(c.values()):
@@ -5580,7 +5461,7 @@ RANKER_PATH = os.environ.get("SEARCH_RANKER", os.path.join(os.path.dirname(os.pa
 # held-out queries vs 57.8% for the untrained jina-tiny; hand-label AUC 0.964 vs 0.875
 # (retired 2026-10-02). On an Intel iGPU it runs as OpenVINO fp16 at a static
 # 8 x 96 shape — 57 ms per search on testbox's HD 530 vs ~65 ms for jina-tiny on 2 CPU cores —
-# and on the CPU as int8 ONNX (107 ms there). SEARCH_CE_DEVICE=auto tries the iGPU and keeps
+# and on the CPU as ONNX (107 ms there as int8; the CPU reranker is fp32 since). SEARCH_CE_DEVICE=auto tries the iGPU and keeps
 # it only if it agrees with the CPU on a built-in check (a GPU that returns garbage while
 # looking healthy is a known failure: runbook 20260826).
 # ---------------------------------------------------------------------------
@@ -5612,11 +5493,17 @@ _CE_CHECK = [   # built-in agreement check for the iGPU (query, ce_text) — rel
 ]
 
 
+CE_FILE = "model.onnx"       # the one reranker file: fp32 ONNX. Never model_int8.onnx: its scores differ per CPU and per batch
+
+
 class _CrossEncoder:
-    """CPU: int8 ONNX through onnxruntime (model_int8.onnx, or model.onnx for older dirs)."""
+    """CPU: fp32 ONNX through onnxruntime (model.onnx). There is no fallback to another file: an old folder that
+    holds only model_int8.onnx fails to load ("cross-encoder: off", or a refused start where the reranker is required)
+    instead of quietly ranking with scores the stored answers were not built with. `file` is for the iGPU agreement
+    check below, which compares against that folder's own int8 file."""
     device = "cpu"
 
-    def __init__(self, model_dir: str):
+    def __init__(self, model_dir: str, file: str = CE_FILE):
         import numpy as np
         import onnxruntime as ort
         from tokenizers import Tokenizer
@@ -5628,9 +5515,10 @@ class _CrossEncoder:
         opts = ort.SessionOptions()
         _ort_lean(opts)
         opts.intra_op_num_threads = int(os.environ.get("SEARCH_CE_THREADS", str(min(2, _CPUS))))   # 2 vs 4 measured on 4 cores
-        path = os.path.join(model_dir, "model_int8.onnx")
-        if not os.path.exists(path):
-            path = os.path.join(model_dir, "model.onnx")
+        path = os.path.join(model_dir, file)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"{path}: the reranker file is missing (the engine loads {file} only; "
+                                    f"{sorted(n for n in os.listdir(model_dir) if n.endswith('.onnx'))} are in the folder)")
         self.sess = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
         self.inputs = {i.name for i in self.sess.get_inputs()}
         self.path = path
@@ -5712,9 +5600,9 @@ def cross_encoder():
         _ce, where = cpu, CE_DIR
         if CE_DEVICE in ("auto", "gpu"):
             try:
-                # the iGPU model is checked against the SAME model on the CPU (its int8 file)
+                # the iGPU model is checked against the same model on the CPU (that folder's int8 file, named here on purpose)
                 gpu = _IGPUCrossEncoder(CE_DIR_IGPU)
-                ok, why = _agrees(gpu, cpu if CE_DIR_IGPU == CE_DIR else _CrossEncoder(CE_DIR_IGPU))
+                ok, why = _agrees(gpu, cpu if CE_DIR_IGPU == CE_DIR else _CrossEncoder(CE_DIR_IGPU, "model_int8.onnx"))
                 if ok:
                     _ce, where = gpu, CE_DIR_IGPU
                 print(f"cross-encoder: iGPU {gpu.name} {'IN USE' if ok else 'REJECTED — ' + why}", flush=True)
@@ -5751,18 +5639,6 @@ def require_kinds_model():
         raise SystemExit(f"SEARCH_REQUIRE_KINDS_MODEL=1 but the model in {MODEL_DIR} does not load: refusing to start")
 
 
-def require_filtered_web():
-    """The release lookups with the web lists still read from Postgres is refused at start (defect 2). The junk
-    filter follows the lookups: on the release JUNK_SQL answers only the UT1-flagged sites of its registry, because the
-    release's own web index is built without the blocked sites. Postgres' docs / page_docs / anchors still hold the sites
-    that only site_quality.junk hides, so in this state they are shown (public, 2026-10-06 14:48-14:50 ET: an adult site
-    led a probe). SEARCH_POSTGRES=off has no Postgres web lists and is fine. SEARCH_ALLOW_MIXED_WEB=1 is for evaluation
-    arms on a test box only."""
-    if (LOOKUP_BACKEND == "release" and POSTGRES == "on" and SITES_BACKEND != "tantivy-release"
-            and os.environ.get("SEARCH_ALLOW_MIXED_WEB", "").strip() != "1"):
-        raise SystemExit(f"SEARCH_LOOKUP_BACKEND=release with the web lists from {SITES_BACKEND} (SEARCH_WEB_BACKEND) shows sites "
-                         "the junk filter should hide: set SEARCH_WEB_BACKEND=tantivy-release in the same step, or "
-                         "SEARCH_ALLOW_MIXED_WEB=1 for an evaluation arm: refusing to start")
 
 
 # A government task's own reranker (2026-11-06, owner: "we should work to make it work not just revert"): st1
@@ -6099,24 +5975,10 @@ def cc_as_tranco(col: str) -> str:
     return f"(({val})[width_bucket({col}, {thr}) + 1])"
 
 
-def own_rank_sql(sql: str) -> str:
-    """SEARCH_SITE_RANK=own: every Tranco rank the SQL reads becomes our own rank (importer/own_rank.py). Same
-    column names come back, so no caller changes: s/ws.tranco_rank -> own_rank, nav_sites -> nav_sites_own,
-    host_nav -> host_nav_own, kind_docs.tranco_rank -> the rank of the domain."""
-    sql = re.sub(r"\bnav_sites\b", "nav_sites_own", sql)
-    sql = re.sub(r"\bhost_nav\b", "host_nav_own", sql)
-    own = "(SELECT o.rank FROM own_rank o WHERE o.host = {}.domain)"
-    return (sql.replace("ws.tranco_rank,", own.format("ws") + " AS tranco_rank,")
-               .replace("s.tranco_rank", own.format("s"))
-               .replace("k.tranco_rank", own.format("k")))
-
-
 def pop_sql(sql: str) -> str:
-    """sql unchanged, or with Tranco swapped for our own rank (SEARCH_SITE_RANK=own) or, for eval, for the
-    Common Crawl host rank under ?drop=tranco."""
-    if SITE_RANK == "own":                       # only SQL that Postgres runs: a lookup backend answers its own
-        lk = lookups()                           # constants from the release's signals.bin (site.own_rank)
-        return sql if lk is not None and sql in lk.h else own_rank_sql(sql)
+    """sql unchanged, or, for eval, with Tranco swapped for the Common Crawl host rank under ?drop=tranco."""
+    if SITE_RANK == "own":                       # the release lookups answer from signals.bin (site.own_rank): nothing to swap
+        return sql
     if "tranco" not in _drop.get() or "tranco_rank" not in sql:
         return sql
     ws_cc = "(SELECT x.cc_hc_pos FROM serve_sites x WHERE x.domain = ws.domain)"
@@ -6311,7 +6173,7 @@ def _search(q: str, k: int, semantic: bool = True, learned: bool = True, ce: boo
         wq = place_expand(q)                                    # "marsh twp nj": articles spell it out
         bv = _body.get()
         # sem and sem_pages are the slowest lists in 99% of computed searches (RT-02): submitted first, so a busy pool cannot delay them
-        f_sem = sub("sem", _sem_rows, wq) if semantic and (SEM_BACKEND == "ivf" or "wiki_vec" in has) and wiki else None
+        f_sem = sub("sem", _sem_rows, wq) if semantic and SEM_BACKEND == "ivf" and wiki else None
         f_sem_pages = (sub("sem_pages", sem_page_rows, q, min(5, k))
                        if semantic and SEM_BACKEND == "ivf" and "page_docs" in has and sem_pages_dir() else None)
         f_wiki = sub("wiki", wiki_rows, wq, min(5, k), stored) if wiki else None
@@ -6869,7 +6731,10 @@ SUGGEST_WEIGHTS2 = {"k_site": 1.3, "k_wiki": 0.0, "k_youtube": -0.5, "k_service"
                     # Freeman's Wikidata alias "yankees father" and out-scored the New York
                     # Yankees, whose own name has the word (2026-09-25). The whole alias typed
                     # ("satchmo") is not penalised further.
-                    "alias_partial": 2.0}
+                    "alias_partial": 2.0,
+                    # A franchise (Harry Potter) is searched under its bare article, its film series and its TV series:
+                    # the group earns this weight times log10 of the pooled searches over the bare article's.
+                    "pool": 0.2}
 SUGGEST_WEIGHTS2.update(_weights(os.environ.get("SEARCH_SUGGEST_WEIGHTS2", "")))
 _suggest_v2 = (_NEVER, None)
 
@@ -7053,6 +6918,25 @@ def _is_infra(domain: str | None, typed: str) -> bool:
 _QUALIFIER = re.compile(r"\s*\([^)]*\)$")     # "Frozen (2013 film)" -> "Frozen"
 
 
+_FRANCHISE_QUAL = re.compile(r"\s*\(([^()\d]*\b(?:series|franchise))\)$", re.I)     # no digit: "(2025 TV series)" is one production
+
+
+def _franchise_bonus(g: list, w: dict) -> float:
+    """log10(pooled searches / the bare article's) * w["pool"] for a group whose bare wiki article has series or franchise
+    siblings of the same name (Harry Potter + "(film series)" + "(TV series)"); 0 for any other group."""
+    pool = w.get("pool", 0.0)
+    if not pool or len(g) < 2:
+        return 0.0
+    bare = {m[1][3]: m for m in g if m[1][1] == "wiki" and not _QUALIFIER.search(m[2]) and (m[1][8] or 0.0) > 0}
+    if not bare:
+        return 0.0
+    lead = max(bare.values(), key=lambda m: m[1][8])
+    name = lead[2].lower()
+    sib = {m[1][3]: m[1][8] or 0.0 for m in g if m[1][1] == "wiki" and _FRANCHISE_QUAL.search(m[1][2] or "")
+           and _QUALIFIER.sub("", m[1][2]).lower() == name}
+    return pool * math.log10((lead[1][8] + sum(sib.values())) / lead[1][8]) if sib else 0.0
+
+
 def rank_suggestions(rows: list[tuple], exact_ids: set, n: int = SUGGEST_N, w: dict | None = None, typed: str = "") -> list[dict]:
     """rows: (id, kind, name, url, domain, wiki, pop, hist [, demand, descr, pos]). Best weighted score first, one row per
     thing (Google, Google Search and about.google are one, shown with the site the card would call official), names not
@@ -7120,9 +7004,15 @@ def rank_suggestions(rows: list[tuple], exact_ids: set, n: int = SUGGEST_N, w: d
         if ek:
             by_key[ek] = g
     reps = []
+    fbonus: dict[int, float] = {}
     for g in groups:
         sc, r, label = g[0]
-        # the site the card's own-site rule would show: the entity's own name as the domain, a generic ending, then the score
+        # A franchise has several articles (Harry Potter, its film series, its TV series) and is searched under all of
+        # them; the bare article carries only its own share. The group earns the weighted log of the pooled searches over
+        # the bare article's. Only series / franchise qualifiers pool: "Anna (Frozen)" is not "Anna", and
+        # "Paradise (2025 TV series)" is one production, not the word. Added after the root-entity pass below, which
+        # compares raw scores: a pooled "Dallas" would otherwise push Dallas Cowboys under it.
+        fb = _franchise_bonus(g, ww) if v2 else 0.0
         ek = _entity_key(label)
 
         def own(m):
@@ -7140,9 +7030,12 @@ def rank_suggestions(rows: list[tuple], exact_ids: set, n: int = SUGGEST_N, w: d
             short = min((m[2] for m in g), key=lambda x: (len(x), x))
             bare = _QUALIFIER.sub("", short)
             label = bare if short != label and bare != short and bare == _QUALIFIER.sub("", label) else short
+        if fb:
+            fbonus[id(r)] = fb
         reps.append((sc, r, label))
     if v2 and reps:
         adj, pfx_by_idx = _rerank_suggest_entries([(sc, r[1], r[4], label) for sc, r, label in reps], typed, ww)
+        adj = [a + fbonus.get(id(reps[i][1]), 0.0) for i, a in enumerate(adj)]
         order = sorted(range(len(reps)), key=lambda idx: (-adj[idx], reps[idx][1][0]))
         reps = [(adj[idx], reps[idx][1], reps[idx][2]) for idx in order]
         pfx_map = {id(reps[new_i][1]): pfx_by_idx[old_i] for new_i, old_i in enumerate(order)}
@@ -7276,7 +7169,7 @@ def org_named(q: str) -> bool:
             return [org_lookup(c, nq)[1] is not None]
     try:
         return cached(("org", nq), look, static=True)[0]
-    except psycopg.Error:
+    except DbError:
         return False
 
 
@@ -7371,6 +7264,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not search("wikipedia", 1, quiet=False):
                     return self._send(503, b"starting: the probe search answered nothing", "text/plain")
                 note = warming_note()
+                if _shop_error:                       # still ready (searches answer), but loud: the buy section is off
+                    note = f"{note}; " if note else ""
+                    note += f"ERROR {_shop_error[0]}: buy section off"
                 return self._send(200, (f"ready; {note}" if note else "ready").encode(), "text/plain")
             except Exception as e:
                 return self._send(503, f"starting: {type(e).__name__}".encode(), "text/plain")
@@ -7381,6 +7277,9 @@ class Handler(BaseHTTPRequestHandler):
             z = {"busy": _busy[0], **(st.counts() if st else {"off": True, "store": "not open" if STORE_PATH else "none",
                                                                 "error": _store_state["error"], "tries": _store_state["tries"]})}
             z["warmup"] = {**_warmup, "cold": _cold[0]}
+            z["commit"] = ENGINE_COMMIT or "unknown"
+            if _shop_error:
+                z["shop_error"] = _shop_error[0]
             if _parts_state and _parts_state[0]:
                 z["parts"] = {**_parts_state[0].stats, "by": _parts_state[0].by}
             sample = parse_qs(u.query or "").get("sample")
@@ -7393,7 +7292,8 @@ class Handler(BaseHTTPRequestHandler):
             q_ = parse_qs(u.query)
             return self._send(200, json.dumps({"ver": card_text.VERSION, **card_text_put((q_.get("u") or [""])[0], (q_.get("t") or [""])[0])}).encode())
         if u.path == "/provcheck" and PROVCHECK:        # the builder: replay the base searches of a stored answer (release_delta.py recheck)
-            return self._send(200, json.dumps(provcheck((parse_qs(u.query or "").get("calls") or ["[]"])[0])).encode())
+            _q = parse_qs(u.query or "")
+            return self._send(200, json.dumps(provcheck((_q.get("calls") or ["[]"])[0], (_q.get("rekey") or ["0"])[0] == "1")).encode())
         if u.path == "/instant":
             try:                                      # counted as busy by do_GET, for every kind of visitor request
                 return self._instant(parse_qs(u.query))
@@ -7612,6 +7512,10 @@ class Handler(BaseHTTPRequestHandler):
             if _pcheck.get():                # the builder asks only whether every part of this answer is current (parts_restamp.py)
                 finished_answer(q, qs, want, full, plain, fin_full, self.log_message)
                 return self._send(200, json.dumps({"pk": part_stamp()}).encode())
+            if _warm.get() and (qs.get("fresh") or [""])[0] == "1" and PROVCHECK:      # the builder's audit (twin/pipeline_audit.py, with parts=0): the answer built from scratch, returned, never stored
+                res_, conf_, card_, place_, intent_, kinds_, local_, sig_ = finished_answer(q, qs, want, full, plain, fin_full, self.log_message)
+                return self._send(200, json.dumps({"fresh": {"results": res_, "confident": conf_, "card": card_, "place": place_, "intent": intent_,
+                                                              "kinds": kinds_, "local": local_, "sig": sig_}}).encode())
             with stage("suggest"):
                 sug = optional("suggest", lambda: cold_call("suggest", lambda: suggest(q), []), [], self.log_message)
             with stage("phrases"):
@@ -7690,6 +7594,8 @@ class Handler(BaseHTTPRequestHandler):
                     ans = ans if ans and ans.get("answer") else (cached(("facts", q.lower()), lambda: [facts_card(q)])[0] or ans)  #
                     if FACTS_OVER_BOX and ans and ans.get("question") in FACTS_OVER:                                          #
                         ans = prefer_facts(ans, cached(("facts", q.lower()), lambda: [facts_card(q)])[0])
+                    if FACTS_OVER_BOX and ans and ans.get("question") in FACTS_ARTICLE:                                        #
+                        ans = prefer_article(ans, cached(("facts", q.lower()), lambda: [facts_card(q)])[0])
                     if not (ans and ans.get("answer")):                 # a misspelt name: only an article the list leads with
                         lead_urls = facts_lead(fin["results"] if fin is not None else built[0])
                         if lead_urls:
@@ -7850,7 +7756,7 @@ def startup_warm() -> bool:
     _tr_step("wiki text index", wiki_text)
     _tr_step("web text indexes", web_text)
     _tr_step("lookups", lookups)
-    if LOOKUP_BACKEND == "release" and SEM_BACKEND == "ivf":
+    if SEM_BACKEND == "ivf":
         _tr_step("page-id map (wikipedia page id to doc id)", lambda: lookups().pid_map())
     models = [("model: query embedder", lambda: embed("warm up")), ("model: web intent", _intent_model),
               ("model: cross-encoder", lambda: cross_encoder()("warm up", ["a short title. a sentence", "another title. another sentence"])),
@@ -7879,11 +7785,10 @@ def prepare_release() -> None:
     state_dir = os.path.dirname(STORE_PATH) if STORE_PATH else ""
     rid = os.path.basename(os.path.realpath(RELEASE_DIR)) + "-" + str(os.path.getsize(os.path.join(RELEASE_DIR, "registry.sqlite")) if os.path.exists(os.path.join(RELEASE_DIR, "registry.sqlite")) else 0)
     _tr_step("warm plan", lambda: warmplan.load_plan(RELEASE_DIR, state_dir, rid))
-    if LOOKUP_BACKEND == "release":
-        _tr_step("lookups", lookups)
-        if SEM_BACKEND == "ivf":
-            _tr_step("page-id map", lambda: lookups().pid_map())
-        _tr_step("channel index", lambda: lookups().yt_index())
+    _tr_step("lookups", lookups)
+    if SEM_BACKEND == "ivf":
+        _tr_step("page-id map", lambda: lookups().pid_map())
+    _tr_step("channel index", lambda: lookups().yt_index())
     print("prepared", flush=True)
 
 
@@ -7965,8 +7870,6 @@ def warm_lookups() -> None:
     """Build at start what the release lookups build on first use: the page-id map (3.6 s on indexhost, paid by the
     first meaning search after a restart), the YouTube channel index (3.3 s, the first channel search) and the
     flagged-sites list (2026-10-11). Best effort, each already lazy."""
-    if LOOKUP_BACKEND != "release":
-        return
     t0 = time.time()
     lk = lookups()
     for name, fn in (("page ids", lk.pid_map if SEM_BACKEND == "ivf" else None), ("channel index", lk.yt_index),
@@ -8590,7 +8493,6 @@ if __name__ == "__main__":
         prepare_release()
         sys.exit(0)
     start_trace.start(RELEASE_DIR)          # the report thread (SEARCH_START_TRACE=1) and the Windows-like test aid (SEARCH_TEST_NO_READAHEAD=1)
-    require_filtered_web()  # release lookups + Postgres web lists: refused
     require_reranker()  # SEARCH_REQUIRE_RERANKER=1: loads the CPU model once, here, before the warm thread
     require_kinds_model()  # SEARCH_REQUIRE_KINDS_MODEL=1: the same for the kinds query model
     if STORE_PATH:
@@ -8611,5 +8513,7 @@ if __name__ == "__main__":
         threading.Thread(target=store_inbox_loop, daemon=True, name="store-inbox").start()
     if NEWS_FILL_EVERY_S > 0:               # genuinely background work, after the port is warm: it yields to searches (bg_wait_idle)
         threading.Thread(target=news_vec_fill_loop, daemon=True, name="news-vec-fill").start()
+    if SHOP_BOX:
+        shop_table()                        # reads shop_stores.json now: a missing or broken file is an ERROR line at start, not a silent buy-section switch-off
     print("ready", flush=True)
     ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()

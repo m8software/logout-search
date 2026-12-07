@@ -1,0 +1,39 @@
+# The files of the data pipeline, ONE list ( 1.1, 1.3). Relative to apps/search (the layout of the code tree the jobs run from).
+# Read by: release/rehearse.py (the minute-zero check of every daily), twin/wiki-daily.sh (its start-up check of the code copy), the pipeline
+# image build (infra/search-indexhost/pipeline-image.sh: what the image holds) and tests/unit/test-search-pipeline-files.sh (this list covers
+# every module the pipeline's entry points import, and every path here is in git).
+#
+# One path a line. A name ending in "/" is a folder, shipped whole (it must exist and hold a file). A second word:
+#   need    a file the folder entries already ship that must be named anyway: a stale copy is found by its absence (rc16 lost 2.5 h to one,
+#           day 20261124 died 32 min in on two missing files). Add a file here when a run died for the lack of it.
+#   built   not in git: a binary the image build makes (tools/tantivy-structure is Rust); it must exist and be executable
+# serve/api/engine-files.txt names the engine files the pipeline imports (search_api for the text analyzer): its entries are checked too.
+importer/
+release/
+installer/
+twin/
+tools/sqlite_lookups/
+tools/compat_check.py
+tools/compat_worker.py
+serve/api/
+serve/phrases.sql                           need
+tools/tantivy-structure/tantivy-structure   built
+importer/wikidelta.py                       need
+release/wiki_ivf_delta.py                   need
+release/wiki_embed_pod.py                   need
+release/wiki_daily.py                       need
+release/daily_stages.py                     need
+release/rehearse.py                         need
+release/update_pkg.py                       need
+release/update_apply.py                     need
+release/hf_dataset.py                       need
+release/publish.py                          need
+release/data_checks.py                      need
+release/release_v1.py                       need
+release/export.py                           need
+release/release_check.py                    need
+release/regdiff.py                          need
+serve/api/tv_open.py                        need
+serve/api/search_api.py                     need
+serve/api/engine-files.txt                  need
+twin/release_delta.py                       need

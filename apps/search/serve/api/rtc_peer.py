@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import collections
 import contextvars
 import errno
 import hashlib
@@ -181,7 +182,8 @@ def load_state() -> dict:
 def save_state(st: dict) -> None:
     os.makedirs(os.path.dirname(STATE) or ".", exist_ok=True)
     tmp = f"{STATE}.tmp{os.getpid()}"
-    with open(tmp, "w") as f:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         json.dump(st, f, indent=1)
     os.chmod(tmp, 0o600)
     os.replace(tmp, STATE)
@@ -341,9 +343,16 @@ def device_op(msg: dict) -> dict:
         return {"locked": st["locked"]}
     if what == "revoke":
         st = load_state()
-        gone = st["devices"].pop(str(op.get("device")), None)
+        dev_id = str(op.get("device"))
+        gone = st["devices"].pop(dev_id, None)
         save_state(st)
         if gone:
+            for p in [p for p in list(_pcs) if _pc_info.get(p, {}).get("dev") == dev_id]:
+                _forget(p)
+                try:
+                    asyncio.get_running_loop().create_task(_close(p))
+                except RuntimeError:
+                    pass
             say("a device was removed by a paired device")
         return {"revoked": bool(gone)}
     if what == "rename":
@@ -657,13 +666,23 @@ def outward_only(sdp: str, own: set) -> str:
 
 async def turn_servers(ws) -> list:
     fut = asyncio.get_running_loop().create_future()
-    _turn_waiters[ws] = fut
+    waiters = _turn_waiters.setdefault(ws, collections.deque())
+    waiters.append(fut)
     await ws.send(json.dumps({"t": "turn"}))
     try:
         return [RTCIceServer(urls=x["urls"], username=x["username"], credential=x["credential"])
                 for x in await asyncio.wait_for(fut, 5)]
     except (asyncio.TimeoutError, KeyError, TypeError):
         return []
+    finally:
+        q = _turn_waiters.get(ws)
+        if q is not None:
+            try:
+                q.remove(fut)
+            except ValueError:
+                pass
+            if not q:
+                _turn_waiters.pop(ws, None)
 
 
 def _forget(pc) -> None:
@@ -690,10 +709,7 @@ async def make_room(paired: bool) -> int:
         if not admit(None, paired):
             break
         _forget(p)
-        try:
-            await p.close()
-        except Exception:  # noqa: BLE001
-            pass
+        await _close(p)
         closed += 1
     if closed:
         say(f"closed {closed} stale connection(s) to make room")
@@ -720,10 +736,7 @@ async def reap_idle(now: float | None = None) -> int:
            (IDLE_PAIRED_S if _pc_info.get(p, {}).get("paired") else IDLE_UNPAIRED_S)]
     for p in old:
         _forget(p)
-        try:
-            await p.close()
-        except Exception:  # noqa: BLE001
-            pass
+        await _close(p)
     if old:
         say(f"closed {len(old)} idle connection(s)")
     return len(old)
@@ -764,7 +777,8 @@ async def on_offer(ws, m: dict) -> None:
         _gather_s.set(GATHER_NETWORK_S if via == "network" else None)         # this offer's own task: no other offer sees it
         pc = RTCPeerConnection(RTCConfiguration(iceServers=ice))
         _pcs.add(pc)
-        _pc_info[pc] = {"src": frm, "paired": secret is not None, "last": time.monotonic()}
+        dev_id = str(m["auth"].get("device")) if (secret is not None and isinstance(m.get("auth"), dict)) else None
+        _pc_info[pc] = {"src": frm, "paired": secret is not None, "dev": dev_id, "last": time.monotonic()}
     finally:
         _pending.pop(slot, None)
 
@@ -846,11 +860,18 @@ async def rendezvous(family: int, label: str) -> None:
                     if m.get("t") == "offer" and isinstance(m.get("sdp"), dict):
                         asyncio.ensure_future(on_offer(ws, m))
                     elif m.get("t") == "turn":
-                        fut = _turn_waiters.pop(ws, None)
-                        if fut and not fut.done():
-                            fut.set_result(m.get("iceServers") or [])
+                        q = _turn_waiters.get(ws)
+                        while q:
+                            fut = q.popleft()
+                            if not fut.done():
+                                fut.set_result(m.get("iceServers") or [])
+                                break
+                        if q is not None and not q:
+                            _turn_waiters.pop(ws, None)
         except (OSError, websockets.WebSocketException, asyncio.TimeoutError) as e:
-            _wss.discard(ws) if "ws" in locals() else None
+            if "ws" in locals():
+                _wss.discard(ws)
+                _turn_waiters.pop(ws, None)
             if family_unavailable(family, e):
                 if not told:
                     say(f"{label}: not available from here ({type(e).__name__}); using IPv4 only, looking again every {IPV6_RETRY_S // 60} minutes")

@@ -39,7 +39,7 @@ Arms: `dumped` is the dump's own `ce` step (the shipped model as it ran at servi
 shipped model re-scored here on the SAME text), 95% paired bootstrap, compare-evals.py's rule — the one sq-eval.py
 uses. `reach` is how many rows the reranker could change at all (no pinned row: hit@1; fewer than five: hit@5).
 
-SPEC: onnx:DIR[:FILE]   tokenizer.json + model_int8.onnx / model.onnx (or FILE, relative to DIR), fed exactly as
+SPEC: onnx:DIR[:FILE]   tokenizer.json + model.onnx / model_int8.onnx (or FILE, relative to DIR), fed exactly as
                         search_api._CrossEncoder feeds it. --device cuda uses the CUDA provider.
       hf:DIR_OR_ID      transformers AutoModelForSequenceClassification (torch), first logit.
       hf+code:DIR       the same with the model's own code (trust_remote_code: JinaBERT). Read the code first.
@@ -203,9 +203,10 @@ class OnnxScorer:
         opts.enable_cpu_mem_arena = False
         opts.enable_mem_pattern = False
         opts.intra_op_num_threads = threads
-        path = os.path.join(model_dir, file) if file else os.path.join(model_dir, "model_int8.onnx")
+        # the shipped reranker is the fp32 model.onnx; an older folder that only holds model_int8.onnx still scores here
+        path = os.path.join(model_dir, file) if file else os.path.join(model_dir, "model.onnx")
         if not file and not os.path.exists(path):
-            path = os.path.join(model_dir, "model.onnx")
+            path = os.path.join(model_dir, "model_int8.onnx")
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if device == "cuda" else ["CPUExecutionProvider"]
         if device == "cuda" and hasattr(ort, "preload_dlls"):
             ort.preload_dlls()                       # CUDA/cuDNN from the torch wheels, when they are what is installed

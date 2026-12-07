@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 ################################################################################
-# Unit tests for search_api's lookup backend (T4, ADR-063): SEARCH_LOOKUP_BACKEND picks
-# Postgres (default) or one SQLite file; with SQLite a pooled connection becomes a
-# LookupRouter that answers lookups from the file, sends text/vector SQL to Postgres, and
-# refuses a lookup it has no port for (never a quiet fall back to Postgres).
+# Unit tests for lookups_sqlite (T4, ADR-063): the LookupRouter search_api's connection is, and SqliteLookups, the
+# class the release lookups build on. The `sqlite` backend of its own and the Postgres half of the router were
+# removed with the database.
 #
-# Part 1 needs no database: the real search_api.py with a stand-in psycopg.
-# Part 2 builds a tiny lookup file + Tantivy typo index and asks it; it runs when $PY can
-# import tantivy (pip install tantivy==0.26.2), else SKIPs.
+# Part 1: the router over a fake lookups object. Part 2 builds a tiny lookup file + Tantivy typo index and opens
+# SqliteLookups on it; it runs when $PY can import tantivy (pip install tantivy==0.26.2), else SKIPs.
 #
 # Usage: bash tests/unit/test-search-lookups-sqlite.sh      (PY=<python with tantivy>)
 ################################################################################
@@ -39,54 +37,37 @@ spec = importlib.util.spec_from_file_location("search_api", sys.argv[1] + "/sear
 m = importlib.util.module_from_spec(spec); sys.modules["search_api"] = m; spec.loader.exec_module(m)
 '
 
-echo ""; echo "=== Part 1: the switch and the router, no database ==="
-out=$(env -u SEARCH_LOOKUP_BACKEND python3 - "$API_DIR" <<PY 2>&1
+echo ""; echo "=== Part 1: the router, no database ==="
+out=$("$PY" - "$API_DIR" <<PY 2>&1
 $LOADER
-print("default", m.LOOKUP_BACKEND, m.lookups())
-print("sqlite3 not loaded", "lookups_sqlite" not in sys.modules)
-m.LOOKUP_BACKEND = "elastic"
-try:
-    m.lookups(); print("bogus accepted")
-except ValueError:
-    print("bogus refused")
-m.LOOKUP_BACKEND = "sqlite"; m.LOOKUP_DB = "/nonexistent/lookup.sqlite"
-try:
-    m.lookups(); print("missing file served")
-except Exception:
-    print("missing file refused")
 import lookups_sqlite as L
-class PG:
-    def __init__(self): self.seen = []
-    def execute(self, sql, params=None):
-        self.seen.append(sql)
-        return [("docs",), ("places",), ("kind_docs",), ("wiki_docs",)] if sql == m._TABLES_SQL else ["pg"]
 class Lk:
     tables = frozenset({"places", "place_kinds"})
     def present(self, pg): return L.SqliteLookups.present(self, pg)
     def execute(self, sql, params=None):
         if sql == m.NAV_SITES_SQL: return ["lite"]
         raise L.NoPort(sql)
-pg = PG(); r = L.LookupRouter(pg, Lk(), m._TABLES_SQL)
-print("lookup", r.execute(m.NAV_SITES_SQL, {"keys": ["x"]}), len(pg.seen))
-print("text", r.execute(m.WIKI_SQL, {"q": "x", "k": 1}))
-print("set", r.execute("SET pg_trgm.similarity_threshold = 0.6"))
+r = L.LookupRouter(Lk(), m._TABLES_SQL, frozenset({"wiki_docs"}), {m._GEN_SQL: [("rel-1",)]})
+print("lookup", r.execute(m.NAV_SITES_SQL, {"keys": ["x"]}))
+print("fixed", r.execute(m._GEN_SQL))
+print("set", list(r.execute("SET pg_trgm.similarity_threshold = 0.6")), list(r.execute("RESET ALL")))
 try:
-    r.execute(m.HOST_NAV_SQL, {"keys": ["x"]}); print("unported lookup went to postgres")
+    r.execute(m.HOST_NAV_SQL, {"keys": ["x"]}); print("unported lookup answered")
 except L.NoPort:
     print("unported lookup refused")
+missed = []
+r2 = L.LookupRouter(Lk(), m._TABLES_SQL, frozenset(), None, missed.append)
+print("missing", list(r2.execute(m.HOST_NAV_SQL, {"keys": ["x"]})), missed == [m.HOST_NAV_SQL])
 print("tables", sorted(t for (t,) in r.execute(m._TABLES_SQL)))
 print("trgm", round(L.similarity("word", "two words"), 6), L.similarity("İsa", "isa"))
 PY
 )
-expect "default postgres None" "SEARCH_LOOKUP_BACKEND unset: Postgres serves the lookups (default unchanged)"
-expect "sqlite3 not loaded True" "the Postgres default never imports the SQLite backend"
-expect "bogus refused" "an unknown SEARCH_LOOKUP_BACKEND is an error"
-expect "missing file refused" "sqlite with no file fails loudly at open"
-expect "lookup ['lite'] 0" "a ported lookup is answered by SQLite, Postgres never asked"
-expect "text ['pg']" "a text-list query (BM25) goes to Postgres"
-expect "set ['pg']" "session SETs go to Postgres"
-expect "unported lookup refused" "a lookup with no SQLite port raises instead of asking Postgres"
-expect "tables ['docs', 'places', 'wiki_docs']" "tables(): the file decides lookup tables (no kinds in it = kinds off), Postgres the rest"
+expect "lookup ['lite']" "a ported lookup is answered from the release file"
+expect "fixed [('rel-1',)]" "a server-state statement is answered as the router was told to"
+expect "set [] []" "session SET/RESET answer nothing (there is no session)"
+expect "unported lookup refused" "a lookup with no port raises when the router has no miss handler"
+expect "missing [] True" "...and answers no rows, recorded, when it has one"
+expect "tables ['places', 'wiki_docs']" "tables(): the file decides lookup tables, the release text backends add theirs"
 expect "trgm 0.363636 1.0" "pg_trgm similarity: padded words, float4, glibc-style lowercase of İ"
 
 echo ""; echo "=== Part 2: a tiny lookup file ==="
@@ -94,7 +75,7 @@ if ! "$PY" -c "import tantivy" 2>/dev/null; then
     echo "  SKIP: $PY cannot import tantivy (PY=<python with tantivy==0.26.2>)"
 else
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-    out=$(SEARCH_LOOKUP_BACKEND=sqlite SEARCH_LOOKUP_DB="$tmp/l.sqlite" SEARCH_TYPO_INDEX="$tmp/typo" "$PY" - "$API_DIR" <<PY 2>&1
+    out=$("$PY" - "$API_DIR" <<PY 2>&1
 import sqlite3, tantivy, os
 c = sqlite3.connect("$tmp/l.sqlite")
 c.executescript("""
@@ -117,14 +98,15 @@ for k in ("amazon", "amazing", "lazon"):
     w.add_document(tantivy.Document(key=k))
 w.commit(); w.wait_merging_threads()
 $LOADER
-lk = m.lookups()
+import lookups_sqlite
+lk = lookups_sqlite.SqliteLookups("$tmp/l.sqlite", m, "$tmp/typo")
 print("opened", lk.name, lk.typo_keys)
 print("profiles", [r[4] for r in lk.execute(m.PROFILES_SQL, {"t": "M&M", "p": ["x"]})])
 print("typo", [(r[0], r[2], r[3]) for r in lk.execute(m.TYPO_SQL, {"t": "amzaon"})])
 print("present", sorted(lk.present(frozenset({"kind_docs", "docs"}))))
 PY
 )
-    expect "opened sqlite 3" "SEARCH_LOOKUP_BACKEND=sqlite opens the file and the typo index"
+    expect "opened sqlite 3" "SqliteLookups opens the file and the typo index"
     expect "profiles ['mahindrarise']" "PROFILES orders equal-length handles by Postgres's en_US rank (vord), not bytes"
     expect "typo [('Amazon', 0.7, 'amazon')]" "typo: Tantivy fuzzy finds amazon for amzaon; its float4 score comes back as 0.7"
     expect "present ['docs', 'suggest_items', 'suggest_keys', 'wiki_links']" "a file without kinds tables reports no kinds tier"

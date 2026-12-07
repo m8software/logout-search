@@ -10,11 +10,10 @@ set -euo pipefail
 #   4. a trace set for one request is not seen by the next on the same thread (the native host reuses threads)
 # Not covered: the hooks inside _search and /explain itself (they need an index) — checked against a running
 # engine: curl 'http://<engine>/explain?q=python'.
-# Usage: bash tests/unit/test-search-explain.sh   (PY=python with psycopg)
+# Usage: bash tests/unit/test-search-explain.sh   (PY=python)
 ################################################################################
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PY="${PY:-python3}"
-if ! "$PY" -c 'import psycopg' 2>/dev/null; then echo "SKIP: $PY lacks psycopg"; exit 0; fi
 API="${REPO}/apps/search/serve/api" "$PY" - <<'PY'
 import os, sys
 sys.path.insert(0, os.environ["API"])

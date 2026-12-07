@@ -95,3 +95,16 @@ def cand_summary(calls) -> tuple[str, bytes, str]:
     argl.sort(key=lambda a: json.dumps(a))
     return (hashlib.blake2b("".join(sorted(parts)).encode(), digest_size=8).hexdigest(),
             b"".join(t.to_bytes(8, "big")[2:] for t in sorted(toks)), json.dumps(argl, separators=(",", ":")))
+
+
+def cand_order_hash(calls) -> str:
+    """The visible side of cand_summary's hash: the ordered urls of every call's rows, no scores (phase 3, owner decision 2026-11-26:
+    two answers are the same when a visitor sees the same thing, and a score only feeds the "why this result" tooltip). Same normalisation
+    and the same combination of calls as cand_summary, so the two hashes are computed from the same rows."""
+    parts = []
+    for _args, rows in calls:
+        h = hashlib.blake2b(digest_size=8)
+        for r in rows:
+            h.update(("%s\n" % norm(r.get("url") or "")).encode("utf-8", "replace"))
+        parts.append(h.hexdigest())
+    return hashlib.blake2b("".join(sorted(parts)).encode(), digest_size=8).hexdigest()

@@ -73,13 +73,20 @@ data = {rv.WEB_INPUT_SQL["sites"]: SITES, rv.WEB_INPUT_SQL["pages"]: PAGES, rv.W
         rv.PAGES_OUT_SQL: [(4, 1)]}     # pages the homepage capture rule keeps out, of which from an open dump
 
 
-def fake_stream(dsn, sql, n=20000):
+def fake_rows(kind, table, sql, ncols):
     calls.append("stream")
     yield from data[sql]
 
 
-rv.stream = fake_stream
-ex.check_source = lambda dsn=None: calls.append("check_source") or {}
+# the rows come from the build tables (build_tables.py) and the pages store, not from a database: both are stood in for here
+# (the real file reader is tested below against a written file)
+rv.table_rows = fake_rows
+rv.require_tables = lambda kind, statements: None
+rv.TABLES = tmp + "/tables"
+rv._pages_store_mod = lambda: types.SimpleNamespace(store_dir=lambda: tmp + "/store")
+rv._store_page_input = lambda store: iter(data[rv.WEB_INPUT_SQL["pages"]])
+rv._store_pages_out = lambda store: data[rv.PAGES_OUT_SQL][0]
+import build_tables as bt
 
 
 def zread(p):
@@ -96,7 +103,7 @@ def report(fn, *a):
 
 registry(tmp + "/reg.sqlite")
 r1 = report(rv.cmd_webinput, tmp + "/reg.sqlite", tmp + "/o1", "rel-1")
-print("check_source before any stream", calls[0] == "check_source" and calls.index("stream") > 0)
+print("check_source before any stream", "check_source" not in open(rel + "/release_v1.py").read().split("def cmd_webinput")[1].split("def cmd_anchorphrases")[0] and calls.count("stream") > 0)
 print("sites rows", repr(zread(tmp + "/o1/sites.rows.tsv.zst")))
 print("pages rows", repr(zread(tmp + "/o1/pages.rows.tsv.zst")))
 print("anchors rows", repr(zread(tmp + "/o1/anchors.rows.tsv.zst")))
@@ -150,10 +157,16 @@ def refused(fn, *a):
 
 
 # a refused source writes nothing
-ex.check_source = lambda dsn=None: sys.exit("ADR-059: readable page text — refusing")
-print("source refused", refused(rv.cmd_webinput, tmp + "/reg.sqlite", tmp + "/o3", "rel-1")[:26], os.path.exists(tmp + "/o3"))
-print("source refused (phrases)", refused(rv.cmd_anchorphrases, tmp + "/reg.sqlite", tmp + "/o3.sqlite", "rel-1")[:26], os.path.exists(tmp + "/o3.sqlite"))
-ex.check_source = lambda dsn=None: calls.append("check_source") or {}
+# a tables folder that is missing, or whose statement is not the code's, refuses and writes nothing (build_tables.py)
+os.makedirs(tmp + "/tables", exist_ok=True)
+fake_saved, fake_req = rv.table_rows, rv.require_tables
+rv.table_rows = lambda kind, table, sql, ncols: bt.read_rows(rv.TABLES, kind, table, sql, ncols)
+rv.require_tables = lambda kind, statements: bt.require(rv.TABLES, kind, statements)
+print("source refused", refused(rv.cmd_webinput, tmp + "/reg.sqlite", tmp + "/o3", "rel-1")[:22], os.path.exists(tmp + "/o3"))
+w = bt.Writer(bt.path_of(rv.TABLES, "anchor-phrases"), "test")
+w.table("anchor_phrase_src", "SELECT an older statement", [("a", "b", 1)], 3); w.close()
+print("source refused (phrases)", refused(rv.cmd_anchorphrases, tmp + "/reg.sqlite", tmp + "/o3.sqlite", "rel-1")[:22], os.path.exists(tmp + "/o3.sqlite"))
+rv.table_rows, rv.require_tables = fake_saved, fake_req
 # a gov-states.json that is not the shape the engine reads is refused before anything is read
 open(tmp + "/gov-bad.json", "w").write(json.dumps({"domains": {}}))
 print("bad gov file refused", refused(rv.cmd_webinput, tmp + "/reg.sqlite", tmp + "/ob", "rel-1", tmp + "/gov-bad.json")[:19], os.path.exists(tmp + "/ob"))
@@ -226,7 +239,7 @@ print("exact_anchor: unknown phrase", exact("nothing here"))
 print("exact_anchor: 7 sources is below the minimum", exact("dup phrase"))
 PY
 )
-expect "check_source before any stream True" "web-input: the source is checked (release-profiled, no page text) before a row is read"
+expect "check_source before any stream True" "web-input: reads its rows from the build tables and never calls the database source check (that ran at export)"
 expect "sites rows 'alpha.example\talpha example Alpha\talpha example Alpha desc words\nbücher.example\tbücher example\ttab\\\\there new\\\\nline back\\\\\\\\slash ü\ngamma.example\tgamma example\tgamma body\n'" "sites: ident, head, body in ident order; a host the registry lacks is gone; tab, newline and backslash are COPY-escaped"
 expect "pages rows 'https://alpha.example/p/one\tpage one words\nmailto:odd@odd.example\todd\n'" "pages: the registry's url ident (host origin + path, or alt) with its body; an unknown url is gone"
 expect "anchors rows 'alpha.example\tthe alpha . the alpha .\ngamma.example\tgamma . gamma . gamma .\n'" "anchors: the site's host ident and the anchor document; a host the registry lacks is gone"
@@ -248,8 +261,8 @@ expect "gov report gov-states.json 1 1 1 64" "the report names the states file (
 expect "gov sites rows unchanged True" "the sites rows do not change with gov-states.json"
 expect "no gov file no word 'https://alpha.example/p/one\tpage one words\nhttps://www.nj.gov/njsp/firearms\tcard firearms id\nmailto:odd@odd.example\todd\n' False" "without gov-states.json no page gets a state word and the report has no gov_states entry (a release built as before)"
 expect "bad gov file refused refused: web-input: False" "a gov-states.json of the wrong shape refuses the stage before anything is written"
-expect "source refused refused: ADR-059: readable False" "web-input: a source check that refuses leaves no output"
-expect "source refused (phrases) refused: ADR-059: readable False" "anchor-phrases: a source check that refuses leaves no output"
+expect "source refused refused: build tables: False" "web-input: a missing build-tables file refuses and leaves no output"
+expect "source refused (phrases) refused: build tables: False" "anchor-phrases: a build-tables file made by another statement refuses and leaves no output"
 expect "wrong width refused: web-input sites: the statement returned 2 columns, web_input wants 3" "a statement of the wrong width is refused, naming the counts"
 expect "unsorted refused: web-input sites: 'alpha.example' after 'gamma.example' — not one row per ident in order, refusing" "rows out of order (or a repeated ident) are refused"
 expect "guard accepts sites True" "the sites statement passes export.check_sql_one"

@@ -4,7 +4,7 @@
     wikiapply_pg.py DSN DELTA_DIR --dump enwiki-20261101 [--drop-bm25] [--dry-run]
 
 DELTA_DIR is wikidelta.py's output (changed.tsv.gz, deleted.tsv, DONE). The release pipeline reads the articles from a
-throwaway Postgres over a COPY of the build database (bridge-postgres.sh), so rc16's Wikipedia comes from running this on
+throwaway Postgres over a COPY of the build database (tools/build-tables/pg-up.sh), so rc16's Wikipedia comes from running this on
 that copy, never on indexhost's live build database:
   wiki_docs      upsert by page_id (title, headings, lead, infobox, aliases, rev_id, dump); deleted ids removed
   wiki_aliases   the touched articles' rows rebuilt the way wikiparse._build_wiki_docs makes them (normalised title and

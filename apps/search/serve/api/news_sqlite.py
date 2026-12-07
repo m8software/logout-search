@@ -1,11 +1,11 @@
-"""The news file (apps/search/news/schema-sqlite.sql) as a stand-in for the Postgres news database
-(SEARCH_NEWS_BACKEND=sqlite, SEARCH_NEWS_SQLITE=<path>; search.logout.cloud, ADR-063).
+"""The news file (apps/search/news/schema-sqlite.sql): SEARCH_NEWS_BACKEND=sqlite, SEARCH_NEWS_SQLITE=<path>
+(search.logout.cloud, ADR-063).
 
-search_api keeps its Postgres SQL; each news/weather statement is registered here with its SQLite
-form, a parameter step and a row step, and the connection answers execute(<the Postgres SQL>) with
-rows of the same Python types psycopg gives (datetimes, lists, dicts). A statement that is not
-registered (the home forecast, the scoreboard — boxes only) raises NewsError like a missing table
-does on Postgres, so the callers' existing error paths apply.
+search_api names each news/weather statement by its SQL text (the text was Postgres'; it is now only the statement's
+key); each is registered here with its SQLite form, a parameter step and a row step, and the connection answers
+execute(<that text>) with rows of the Python types the callers expect (datetimes, lists, dicts). A statement that is
+not registered (the home forecast, the scoreboard — boxes only) raises NewsError like a missing table, so the
+callers' existing error paths apply.
 """
 from __future__ import annotations
 
@@ -16,11 +16,13 @@ import re
 import sqlite3
 import time
 
-import psycopg
+
+class DbError(Exception):
+    """A store call failed: search_api catches it where a news or lookup read may fail and shows nothing."""
 
 
-class NewsError(psycopg.Error):
-    """Caught where psycopg.Error is: the news box then shows nothing, as with Postgres down."""
+class NewsError(DbError):
+    """The news file cannot answer (missing, older than a table, an unregistered statement): the news box shows nothing."""
 
 
 _QUERIES: dict[str, tuple[str, object, object]] = {}
@@ -70,7 +72,7 @@ class _Cursor:
 
 
 class NewsSqlite:
-    """psycopg's connection surface as search_api's pools use it (execute, closed, broken, close)."""
+    """The connection surface search_api's pools use: execute, closed, broken, close."""
 
     def __init__(self, path: str, timeout_ms: int = 1500):
         try:

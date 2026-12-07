@@ -68,6 +68,10 @@ def world(n_wiki: int, seed: int) -> dict:
          "osm": {}, "ov": {}, "hw": {}, "item": {}}
     for _ in range(n_wiki):
         add_wiki(U, rnd)
+    if os.environ.get("FIXTURE_PROBE_PAGE") == "1":      # the mini cycle: /readyz's probe search is "wikipedia", so the real build-answers.sh can see the engine ready
+        pid = U["next_pid"]
+        U["next_pid"] += 3
+        U["wiki"][pid] = {"title": "Wikipedia", "lead": words(rnd, 30), "gen": 0, "tranco": None}
     for _ in range(max(8, n_wiki // 4)):
         add_site(U, rnd)
     for pid in sorted(U["wiki"])[:max(4, n_wiki // 10)]:
@@ -300,6 +304,10 @@ def write_stage(U, path, release):
     I("s_phrases", [(k, json.dumps([k + " hours"]), json.dumps([500.0])) for k in sorted(tops)[:50]])
     if U.get("suggest_meta", True):      # what release/suggest_own.py leaves in the database (rc5 W2); False = a build without it
         I("s_sugmeta", [("history", "none"), ("own_rank_sha256", "fixture"), ("rank_source", "own_rank"), ("site_cut", "100000")])
+    # what build.stage_capture_policy leaves in the stage (G3 D4c, a98edf8a): the publish gate refuses a lookup file without it. The
+    # fixture's descriptions are 8 words, no page of it is unchecked, so it is a stage that went through the policy.
+    st.execute("CREATE TABLE s_policy (key TEXT PRIMARY KEY, value TEXT)")
+    st.execute("INSERT INTO s_policy VALUES ('descr_policy', 'max=160;unchecked=drop;wayback=drop;noindex=drop')")
     st.commit()
     st.close()
 

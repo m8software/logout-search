@@ -8,8 +8,11 @@
                       --changed CHANGED.tsv.gz --deleted deleted.tsv [--no-drift-check]
         DIR holds embed-full.py's nomic-NNNN.ids.npy (page_ids) + nomic-NNNN.vecs.npy (float16, N x 768). The code is
         bit = component >= 0, MSB first (ivf_build.ENCODER). Ids are Wikipedia PAGE ids (sem_ivf.py). Removed = deleted +
-        re-embedded articles; added = re-embedded articles. The centres do not move (update_common.ivf_merge); the drift
-        guard (update_common.ivf_drift) refuses a merge that no longer fits, and then ivf_build.py must re-cluster.
+        re-embedded articles; added = re-embedded articles. The centres do not move (update_common.ivf_merge). When the
+        drift guard (update_common.ivf_drift) says the merged folder no longer fits, or --merges-limit merges have been made
+        since the last k-means, the merged folder is RE-CLUSTERED in place (recluster(): ivf_build.full_build on its own ids
+        and codes, so no export is needed); update_pkg then ships the folder whole. That needs faiss in the image
+        (twin/wiki-daily.Dockerfile); without it, or with --no-recluster, the merge is refused as before.
 Every changed row that is not an alias-only row must have a vector: a missing one aborts.
 """
 from __future__ import annotations
@@ -19,6 +22,7 @@ import glob
 import gzip
 import json
 import os
+import shutil
 import sys
 import time
 
@@ -45,12 +49,13 @@ def embed_text(title: str, lead: str) -> str:
 
 
 def changed_rows(path: str):
-    """(op, page_id, title, lead) of every row that needs a fresh vector (alias-only rows keep theirs)."""
+    """(op, page_id, title, lead) of every row that needs a fresh vector (alias-only rows keep theirs, and so do text-only rows: the daily's
+    no-op filter, wiki_noop.py, found their title and lead as the release already holds them)."""
     import wikidelta as D
     with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
         for line in f:
             p = line.rstrip("\n").split("\t")
-            if p[0] != "alias_only":
+            if p[0] not in ("alias_only", "text_only"):
                 yield p[0], int(p[1]), D.unescape(p[3]) or "", D.unescape(p[5]) or ""
 
 
@@ -120,6 +125,36 @@ def cmd_reuse(a) -> None:
     log(json.dumps({"stage": "reuse", "kept": len(ids), "todo": todo}))
 
 
+def recluster(folder: str, release: str, reasons: list) -> dict:
+    """k-means the folder's own codes again (ivf_build.full_build, the recipe ivf.json records), in place. The codes are fed in
+    page-id order, the order of export.py's dump, so the result is what a full build of the same codes gives. ivf.json gets
+    `trained` (the yardstick later merges are measured against) and `rebuilt_because`; `merges` starts again."""
+    import ivf_build
+    meta = json.load(open(os.path.join(folder, "ivf.json"), encoding="utf-8"))
+    ids = np.fromfile(os.path.join(folder, "ids.i32"), np.int32)
+    codes = np.fromfile(os.path.join(folder, "codes.u8"), np.uint8).reshape(len(ids), uc.DIM_BYTES)
+    order = np.argsort(ids, kind="stable")
+    rec = meta.get("recipe") or {}
+    tmp = folder.rstrip("/") + ".recluster"
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        res = ivf_build.full_build(ids[order].astype(np.int64), codes[order], tmp, release, lists=int(meta.get("lists", 2600)),
+                                   sample=int(rec.get("sample", 262_144)), iters=int(rec.get("iters", 20)), threads=int(rec.get("faiss_threads", 1)))
+        mp = os.path.join(tmp, "ivf.json")
+        m2 = json.load(open(mp, encoding="utf-8"))
+        m2["rebuilt_because"] = list(reasons)          # update_pkg quotes it when it ships the folder whole
+        with open(mp, "w", encoding="utf-8") as f:
+            json.dump(m2, f, indent=1, sort_keys=True)
+            f.write("\n")
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    shutil.rmtree(folder)
+    os.replace(tmp, folder)
+    return {"stage": "wiki-ivf-recluster", "because": list(reasons), "rows": res["rows"], "lists": res["lists"], "train_s": res["train_s"],
+            "assign_s": res["assign_s"], "list_max": res["list_max"], "empty": res["empty"]}
+
+
 def cmd_merge(a) -> None:
     t0 = time.time()
     page_ids = {pid for _o, pid, _t, _l in changed_rows(a.changed)}      # ids only: the leads of a 2 M-row set stay out of memory
@@ -143,9 +178,16 @@ def cmd_merge(a) -> None:
            "seconds": round(time.time() - t0, 1)}
     log(json.dumps(res, sort_keys=True))
     if drift["rebuild"] and not a.no_drift_check:
-        import shutil
+        why = "--no-recluster"
+        if not a.no_recluster:
+            try:
+                log(json.dumps(recluster(a.out_ivf, a.release, drift["reasons"]), sort_keys=True))
+                return
+            except ImportError as e:       # no faiss in this image: say so, do not ship a folder past its limits
+                why = f"{e}: this image cannot re-cluster (twin/wiki-daily.Dockerfile installs faiss-cpu)"
         shutil.rmtree(a.out_ivf)
-        sys.exit(f"the merged folder drifted past its limits ({drift['reasons']}): re-cluster with ivf_build.py --previous --force-rebuild")
+        sys.exit(f"the merged folder is past its limits ({drift['reasons']}) and was not re-clustered ({why}): "
+                 "re-cluster with ivf_build.py --previous --force-rebuild")
 
 
 _POP = np.array([bin(i).count("1") for i in range(256)], np.uint8)
@@ -206,7 +248,8 @@ def main() -> None:
     m.add_argument("prev_ivf"); m.add_argument("out_ivf"); m.add_argument("release")
     m.add_argument("--vectors", required=True, nargs="+", help="one or more embed-full.py output folders"); m.add_argument("--changed", required=True); m.add_argument("--deleted", required=True)
     m.add_argument("--no-drift-check", action="store_true")
-    m.add_argument("--merges-limit", type=int, default=31,
+    m.add_argument("--no-recluster", action="store_true", help="refuse a merge past its limits instead of re-clustering it")
+    m.add_argument("--merges-limit", type=int, default=uc.IVF_LIMITS["merges"],
                    help="merges since the last k-means before a re-cluster is demanded: 31 for the daily cadence (owner 2026-11-15; a monthly scheduled re-cluster keeps merges below it; the drift guard and `recall` are the real gates)")
     r = sub.add_parser("recall", help="recall@k of the IVF search vs exact, after each merge (vs a fresh re-cluster with --fresh)")
     r.add_argument("folder"); r.add_argument("--fresh"); r.add_argument("--queries", type=int, default=200)

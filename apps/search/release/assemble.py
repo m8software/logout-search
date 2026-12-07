@@ -57,6 +57,8 @@ import release_check as rc  # noqa: E402  (stdlib + registry_idents)
 ri = rc.ri
 IVF_FORMAT = "logout-sem-ivf/1"            # == update_common.IVF_FORMAT == serve/api/sem_ivf.FORMAT (a test pins all three)
 NOMIC_DIRNAME = "models/nomic-embed-text-v1.5"
+RERANK_FILE = "model.onnx"                         # the one reranker file (fp32 ONNX): search_api.CE_FILE
+RERANK_NOT_SHIPPED = ("model_int8.onnx",)          # a folder may still hold the old int8 file: it is left out of the release
 RERANK_DIRNAME = "models/rerank-turbo"              # search_api.CE_DIR (SEARCH_CE_DIR); turning it off costs ~15 pt hit@1 (2026-10-06)
 KINDS_MODEL_DIRNAME = "models/bge-small-en-v1.5"    # search_api.MODEL_DIR (SEARCH_MODEL_DIR): embeds the query for the kinds meaning match
 RANKER_NAME = "ranker.json"                         # search_api.RANKER_PATH (SEARCH_RANKER): the learned ranker's weights
@@ -97,7 +99,7 @@ LICENCES = {
     "vectors/pages-ivf": "CC-BY-SA-4.0 (codes derived from Stack Exchange, Wikibooks and Wikivoyage text) + public domain (MedlinePlus); "
                          "codes derived from third-party page words from Common Crawl (ToU)",
     NOMIC_DIRNAME: "Apache-2.0 (nomic-embed-text-v1.5, Nomic AI)",
-    RERANK_DIRNAME: "Apache-2.0 (jina-reranker-v1-turbo-en, Jina AI; modified: fine-tuned by M8 Software and quantized to int8)",
+    RERANK_DIRNAME: "Apache-2.0 (jina-reranker-v1-turbo-en, Jina AI; modified: fine-tuned by M8 Software)",
     KINDS_MODEL_DIRNAME: "MIT (bge-small-en-v1.5, BAAI)",
     RANKER_NAME: "CC0-1.0 (M8 Software: logistic-regression weights fitted on open labels)",
     "english.stop": "BSD-3-Clause (Snowball English stop list, Dr Martin Porter and Richard Boulton, snowballstem.org)",
@@ -501,8 +503,9 @@ def build(a) -> dict:
     if a.rerank_dir:
         if not os.path.isfile(os.path.join(a.rerank_dir, "tokenizer.json")):
             raise AssembleError(f"--rerank-dir {a.rerank_dir}: tokenizer.json is missing (search_api._CrossEncoder reads it)")
-        if not any(os.path.isfile(os.path.join(a.rerank_dir, n)) for n in ("model_int8.onnx", "model.onnx")):
-            raise AssembleError(f"--rerank-dir {a.rerank_dir}: model_int8.onnx (or model.onnx) is missing (search_api._CrossEncoder reads one)")
+        if not os.path.isfile(os.path.join(a.rerank_dir, RERANK_FILE)):
+            raise AssembleError(f"--rerank-dir {a.rerank_dir}: {RERANK_FILE} (the fp32 model) is missing: search_api._CrossEncoder loads that file only, "
+                                f"and a release built with int8 scores would not match the stored answers")
     # ---- place them in a work folder beside --out, rename at the end
     work = out + ".partial"
     if os.path.exists(work):
@@ -525,6 +528,8 @@ def build(a) -> dict:
             place(os.path.join(a.nomic_dir, f), os.path.join(work, NOMIC_DIRNAME, f), a.mode)
         if a.rerank_dir:
             for f in tree_files(a.rerank_dir):
+                if f in RERANK_NOT_SHIPPED:
+                    continue
                 place(os.path.join(a.rerank_dir, f), os.path.join(work, RERANK_DIRNAME, f), a.mode)
         if a.kinds_model_dir:
             for f in tree_files(a.kinds_model_dir):
@@ -559,7 +564,7 @@ def build(a) -> dict:
             notice.append("")
         if a.rerank_dir:
             notice += ["Modification notice (Apache-2.0 section 4): " + RERANK_DIRNAME + " is a modified version of jinaai/jina-reranker-v1-turbo-en",
-                       "(Apache-2.0, Jina AI), fine-tuned by M8 Software and quantized to int8.", ""]
+                       "(Apache-2.0, Jina AI), fine-tuned by M8 Software.", ""]
         notice += [x for line in ATTRIBUTION for x in (overture_notice(overture_meta) if line == OVERTURE_LINE else [line])] + [""]
         notice.append("The release is signed (manifest.json.sig); manifest.json lists every file with its size and sha256.")
         open(os.path.join(work, "LICENSES", "NOTICE.txt"), "w", encoding="utf-8", newline="\n").write("\n".join(notice) + "\n")
@@ -636,12 +641,13 @@ def load_private(path: str):
 
 def sign(dirs: list, keyfile: str) -> dict:
     out = {}
-    key = load_private(keyfile)
+    import release_sign as rs
+    key = None if rs.is_remote(keyfile) else load_private(keyfile)
     bodies = {open(os.path.join(d, "manifest.json"), "rb").read() for d in dirs}
     if len(bodies) != 1:
         raise AssembleError("the directories hold different manifest.json files: nothing signed")
     body = bodies.pop()
-    sig = key.sign(body)
+    sig = rs.sign_remote(keyfile, body) if key is None else key.sign(body)      # signer:CONF = the signer box
     for d in dirs:
         open(os.path.join(d, "manifest.json.sig"), "wb").write(sig)
         out[d] = len(sig)
@@ -649,7 +655,7 @@ def sign(dirs: list, keyfile: str) -> dict:
 
 
 def verify_dir(rel: str, pubkey) -> list:
-    errs = rc.check_release(rel, pubkey=pubkey, hashes=True)
+    errs = rc.check_release(rel, pubkey=pubkey, hashes=True, fp32_reranker=True)
     try:
         m = json.load(open(os.path.join(rel, "manifest.json")))
     except (OSError, ValueError):

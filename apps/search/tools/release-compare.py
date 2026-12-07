@@ -19,7 +19,7 @@ FINDINGS (measured 2026-11-16 on the dev workstation, rootless podman, rc15, ima
 
   Differences from indexhost on purpose (so the answer depends only on the release folder):
     no news store (no headlines/weather/scoreboard/towns), no result store (SEARCH_STORE), no sitenav/cardlinks/
-    wikilinks/SE/curated mounts, SEARCH_CE_DIR is the release's own rerank-turbo (indexhost uses ce-st3), and none of the
+    wikilinks/SE/curated mounts, SEARCH_CE_DIR is the release's own rerank-turbo (indexhost uses ce-st3-fp32 since), and none of the
     breadth/product settings. Add any of them with --env K=V and --mount HOST:CONT[:ro] if a comparison needs them
     (both arms must then be started alike). Both releases compared must be served with the same flags.
 

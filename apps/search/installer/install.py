@@ -88,6 +88,11 @@ class Fatal(InstallError):
     """A refusal that retrying cannot change (a missing file, an HTTP 4xx)."""
 
 
+class NeedsNewerProgram(Fatal):
+    """A published file says it needs a newer program than this one. Nothing was downloaded or changed: the
+    install keeps the release it has and the program updates first."""
+
+
 class MirrorMissing(Fatal):
     """The second source has no such path (its signed name map does not list it)."""
 
@@ -255,7 +260,10 @@ def _decode(s: bytes):
     return None if x is None else (x, y, 1, x * y % _P)
 
 
-def ed25519_verify(pub: bytes, msg: bytes, sig: bytes) -> bool:
+def ed25519_verify(pub, msg: bytes, sig: bytes) -> bool:
+    """pub: one 32-byte key, or a tuple of them (key rotation): any one verifying is enough."""
+    if isinstance(pub, (tuple, list)):
+        return any(ed25519_verify(k, msg, sig) for k in pub)
     A, R = _decode(pub), _decode(sig[:32])
     if A is None or R is None:
         return False
@@ -269,11 +277,26 @@ def ed25519_verify(pub: bytes, msg: bytes, sig: bytes) -> bool:
 _SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 
 
-def load_pubkey(arg: str) -> bytes:
-    k = _load_pubkey(arg)
-    if k not in MIRROR_KEYS:
-        MIRROR_KEYS.append(k)                              # the second source's name map is checked with the keys in use
-    return k
+def load_pubkey(arg: str):
+    """One key (bytes), or, when ARG names several, a tuple of them (key rotation: the old and the new key are both pinned
+    until every install has the release that drops the old one). Several = a PEM file with more than one
+    PUBLIC KEY block, or `KEY,KEY` (each as for one key)."""
+    ks = _load_pubkeys(arg)
+    for k in ks:
+        if k not in MIRROR_KEYS:
+            MIRROR_KEYS.append(k)                          # the second source's name map is checked with the keys in use
+    return ks[0] if len(ks) == 1 else tuple(ks)
+
+
+def _load_pubkeys(arg: str) -> list:
+    text = open(arg, "rb").read().decode("ascii", "replace") if os.path.isfile(arg) else arg
+    if "BEGIN PUBLIC KEY" in text and text.count("BEGIN PUBLIC KEY") > 1:
+        blocks = ["-----BEGIN PUBLIC KEY-----" + b.split("-----END PUBLIC KEY-----")[0] + "-----END PUBLIC KEY-----"
+                  for b in text.split("-----BEGIN PUBLIC KEY-----")[1:]]
+        return [_load_pubkey(b) for b in blocks]
+    if not os.path.isfile(arg) and "," in arg:
+        return [_load_pubkey(x.strip()) for x in arg.split(",") if x.strip()]
+    return [_load_pubkey(arg)]
 
 
 def _load_pubkey(arg: str) -> bytes:
@@ -394,6 +417,32 @@ LATEST_FORMAT = 1
 
 def hf_base(repo: str, rev: str) -> str:
     return f"{HF_ENDPOINT.rstrip('/')}/datasets/{repo}/resolve/{urllib.parse.quote(rev, safe='')}"
+
+
+PROGRAM_VERSION = ""                                    # the running program's version ("0.4.53"), set by logout_search.py; "" or "dev" = a source tree: no check
+NEEDS_KEY = "needs_program"                             # in latest.json / latest-beta.json and the lists manifest: the oldest program that reads this
+
+
+def _prog_tuple(v) -> "tuple | None":
+    m = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?", str(v or "").strip())
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def check_needs_program(doc: dict, what: str, mine: "str | None" = None) -> None:
+    """A signed pointer or manifest may say {"needs_program": "0.4.60"}: the oldest program that can read it. An older
+    program refuses with one clear line and changes nothing (it keeps its release); a program of unknown version (a
+    source tree) and a file that says nothing pass. Programs before never look at the key (they ignore it)."""
+    need = doc.get(NEEDS_KEY)
+    if need is None:
+        return
+    want = _prog_tuple(need)
+    if want is None:
+        raise Fatal(f"{what} says {NEEDS_KEY} {need!r}, which is not a program version: refusing")
+    have_s = PROGRAM_VERSION if mine is None else mine
+    have = _prog_tuple(have_s)
+    if have is not None and have < want:
+        raise NeedsNewerProgram(f"{what} needs program >= {str(need).lstrip('v')} and this is {str(have_s).lstrip('v')}: "
+                                f"update the program first (logout-search update); this install keeps the release it has")
 
 
 CHANNELS = ("stable", "beta")
@@ -557,6 +606,7 @@ def read_latest(src: "Source", pub: bytes, name: str = "latest.json") -> dict:
         raise Fatal(f"{name} is not JSON: {e}")
     if doc.get("format") != LATEST_FORMAT:
         raise Fatal(f"{name} format {doc.get('format')!r}, this code reads {LATEST_FORMAT}: get a newer installer")
+    check_needs_program(doc, name)
     for k in ("release", "revision"):
         if not isinstance(doc.get(k), str) or not ID_RE.match(doc[k]):
             raise Fatal(f"{name} {k} {doc.get(k)!r} is not a plain name")
@@ -1611,6 +1661,7 @@ def check_lists_manifest(body: bytes) -> dict:
         raise InstallError(f"lists manifest is not JSON: {e}")
     if not isinstance(m, dict) or m.get("kind") != "lists" or m.get("format") != LISTS_FORMAT:
         raise InstallError(f"lists manifest is not kind=lists format={LISTS_FORMAT}: get a newer program")
+    check_needs_program(m, "the lists manifest")
     if not isinstance(m.get("version"), str) or not ID_RE.match(m["version"]):
         raise InstallError("lists manifest version is not a plain name")
     fits = m.get("fits_releases")
@@ -1660,26 +1711,84 @@ def _lists_save(base: str, s: dict) -> None:
     os.replace(p + ".tmp", p)
 
 
+CARRY_TABLES = (("curated", "key"), ("finished", "key"), ("cards", "subject"), ("prov", "key"), ("finished_checked", "key"))
+                                                # the tables that hold an answer for a release, with the column that names it; order matters:
+                                                # prov and finished_checked follow only the answers that finished carried
+
+
+def carry_answers(db, old, new: str, gone=None, move: bool = False, transform=None) -> dict:
+    """THE one function that moves stored answers from release `old` to release `new`: the builder's re-stamp
+    (twin/release_delta.py restamp, move=False: the old rows stay for the next delta) and an install following a hop
+    (lists_follow, move=True) and a downloaded lists part (lists_rekey, old=None: every other release) all call it, so no
+    caller leaves a table behind. Covers curated, finished, cards, prov and finished_checked (each only when the table exists).
+
+    db: an open sqlite3 connection (the caller commits). gone: None (carry everything) or a function name -> bool, True when
+    the data update may have changed that name; it is asked for the name part of a key (before \x1f) and for a card's
+    subject, as is and case-folded. An answer's rows carry together or not at all; prov and finished_checked carry only for a
+    key whose finished row is under `new`. Rows already under `new` are never replaced. move=True deletes what is left under
+    `old` (the affected ones) after the copy. transform(key, body, at) -> body or None (None = leave this finished answer
+    behind) runs on each finished row the builder carries, to stamp the new engine into it.
+    -> {table: {"kept": n, "dropped": n}} ("dropped" only counts with move=True)."""
+    if old == new:
+        return {}
+    db.create_function("carry_gone", 1, lambda v: 0 if gone is None else 1 if (gone(str(v).split("\x1f")[0]) or gone(str(v).split("\x1f")[0].casefold())) else 0,
+                       deterministic=True)
+    have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    out = {}
+    for t, kc in CARRY_TABLES:
+        if t not in have:
+            continue
+        cols = [c[1] for c in db.execute(f"PRAGMA table_info({t})")]
+        if "release" not in cols:
+            continue
+        where = "release = ?" if old is not None else "release != ?"
+        args = [old if old is not None else new]
+        if gone is not None:
+            where += f" AND NOT carry_gone({kc})"
+        if t in ("prov", "finished_checked") and "finished" in have:
+            where += f" AND EXISTS (SELECT 1 FROM finished f WHERE f.release = ? AND f.key = {t}.key)"
+            args.append(new)
+        cl = ", ".join(cols)
+        if transform is not None and t == "finished":
+            kept = 0
+            src = old if old is not None else new
+            keys = [r[0] for r in db.execute(f"SELECT key FROM {t} WHERE {where}", [*args[:1], *args[1:]])]
+            for i in range(0, len(keys), 500):
+                chunk = keys[i:i + 500]
+                for key, body, at in db.execute(f"SELECT key, body, at FROM {t} WHERE release = ? AND key IN ({','.join('?' * len(chunk))})",
+                                                [src, *chunk]).fetchall():
+                    nb = transform(key, body, at)
+                    if nb is not None:
+                        kept += db.execute(f"INSERT OR IGNORE INTO {t} (release, key, body, at) VALUES (?, ?, ?, ?)", (new, key, nb, at)).rowcount
+            n = kept
+        else:
+            sel = ", ".join("?" if c == "release" else c for c in cols)
+            n = db.execute(f"INSERT OR IGNORE INTO {t} ({cl}) SELECT {sel} FROM {t} WHERE {where}", [new, *args]).rowcount
+        out[t] = {"kept": n}
+        if move:
+            gone_n = db.execute(f"DELETE FROM {t} WHERE " + ("release = ?" if old is not None else "release != ?"), [old if old is not None else new]).rowcount
+            out[t]["dropped"] = max(0, gone_n - n)
+    return out
+
+
 def lists_rekey(path: str, release: str) -> dict:
     """The part's rows are for the release they were chosen on (public's); here they serve this install's release, which the
-    manifest says they fit. -> counts per table."""
+    manifest says they fit. Every answer table of the file moves (carry_answers, old=None). -> counts per table."""
     import sqlite3
     import zlib
     db = sqlite3.connect(path)
     try:
         have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         meta = dict(db.execute("SELECT k, v FROM lists_meta").fetchall()) if "lists_meta" in have else {}
-        db.create_function("zc", 1, lambda b: zlib.compress(b if isinstance(b, bytes) else str(b).encode(), 6), deterministic=True)
-        n = {}
-        for t in ("curated", "finished"):
-            if t in have:
-                # bodies travel as plain text (smaller once xz'd); the store keeps them zlib-compressed
-                db.execute(f"UPDATE {t} SET release = ?" + (", body = zc(body)" if meta.get("body") == "plain" else ""), (release,))
-                n[t] = db.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+        if meta.get("body") == "plain":              # bodies travel as plain text (smaller once xz'd); the store keeps them zlib-compressed
+            db.create_function("zc", 1, lambda b: zlib.compress(b if isinstance(b, bytes) else str(b).encode(), 6), deterministic=True)
+            for t in ("curated", "finished"):
+                if t in have:
+                    db.execute(f"UPDATE {t} SET body = zc(body)")
+        carry_answers(db, None, release, move=True)
+        n = {t: db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("curated", "finished") if t in have}
         if "dept" in have:
             n["dept"] = db.execute("SELECT count(*) FROM dept").fetchone()[0]
-        if "cards" in have:                         # the card set (cards once): lead / picture per card subject; not counted in n (the manifest's rows name three tables)
-            db.execute("UPDATE cards SET release = ?", (release,))
         db.commit()
         return n
     finally:
@@ -1717,14 +1826,7 @@ def lists_follow(base: str, old: str, new: str, affected) -> dict:
         return {"followed": False}
     try:
         db = sqlite3.connect(path, timeout=60)
-        db.create_function("gone", 1, lambda k: 1 if name_hash(str(k).split("\x1f")[0]) in affected else 0, deterministic=True)
-        n = {"followed": True}
-        for t in ("curated", "finished"):
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (t,)).fetchone() is None:
-                continue
-            kept = db.execute(f"UPDATE OR IGNORE {t} SET release = ? WHERE release = ? AND NOT gone(key)", (new, old)).rowcount
-            dropped = db.execute(f"DELETE FROM {t} WHERE release = ?", (old,)).rowcount
-            n[t] = {"kept": kept, "dropped": dropped}
+        n = {"followed": True, **carry_answers(db, old, new, gone=lambda nm: name_hash(nm) in affected, move=True)}
         db.commit()
         db.close()
         st = lists_state(base)
@@ -1734,6 +1836,44 @@ def lists_follow(base: str, old: str, new: str, affected) -> dict:
         return n
     except Exception as e:  # noqa: BLE001 - following is an optimisation
         return {"followed": False, "why": f"{type(e).__name__}: {e}"[:200]}
+
+
+def lists_prune(base: str, keep, older_than_days: float = 14.0) -> dict:
+    """After the update hops are applied: drop the finished and curated rows of releases not in `keep` that are older than
+    older_than_days (audit DB-09). `keep` is the release now installed and the one before it. lists_follow
+    already moved or dropped the rows of the release it left; this takes what an earlier update that could not follow (no
+    affected.bin) left behind. Idempotent; never raises (an update must not fail on housekeeping); an empty `keep` deletes
+    nothing. The SQL is result_store.prune_release_rows, kept here because the installer ships without the engine."""
+    import sqlite3
+    path = os.path.join(base, "store", "results.sqlite")
+    keep = tuple(sorted({k for k in keep if k}))
+    if not keep or not os.path.isfile(path):
+        return {"pruned": False}
+    try:
+        db = sqlite3.connect(path, timeout=60, isolation_level=None)
+        try:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'finished'").fetchone() is None:
+                return {"pruned": False}
+            q, cut = ",".join("?" * len(keep)), time.time() - older_than_days * 86400
+            n = {}
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                for t in ("finished", "curated"):
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (t,)).fetchone():
+                        n[t] = db.execute(f"DELETE FROM {t} WHERE release NOT IN ({q}) AND at < ?", (*keep, cut)).rowcount
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'finished_checked'").fetchone():
+                    n["finished_checked"] = db.execute(
+                        f"DELETE FROM finished_checked WHERE release NOT IN ({q}) AND NOT EXISTS (SELECT 1 FROM finished f "
+                        "WHERE f.release = finished_checked.release AND f.key = finished_checked.key)", keep).rowcount
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        finally:
+            db.close()
+        return {"pruned": True, "keep": list(keep), "rows": n}
+    except Exception as e:  # noqa: BLE001 - housekeeping
+        return {"pruned": False, "why": f"{type(e).__name__}: {e}"[:200]}
 
 
 def lists_update(base: str, source: str, pub, metered: bool = False, big: int = LISTS_BIG, channel: str = "stable",
@@ -1926,7 +2066,6 @@ PUBLIC_TUNING = {"SEARCH_LINK_SITE_LOW_GUARD": "1", "SEARCH_LINK_SITE_MIN_SITELI
 # runs with must be set by engine_env, so a setting added to public and forgotten here fails the test).
 PUBLIC_ONLY = {
     "SEARCH_HOME": "public has no home town; an install's is the owner's own (settings)",
-    "SEARCH_NEWS_DB": "the Postgres news database's name: an install reads the news file (SEARCH_NEWS_SQLITE)",
     "SEARCH_MINE_BOX": "public has no feeds of its own to show; an install shows its owner's",
     "SEARCH_SHOP_NAMES": "HELD: a list of Amazon's search suggestions; publishing it waits for a licence decision",
     "SEARCH_SHOP_BOX": "goes with SEARCH_SHOP_NAMES",
@@ -1975,10 +2114,12 @@ def engine_env(base: str, port: int = 8090, release_dir: str | None = None) -> d
     rr = (m.get("engine", {}).get("reranker") or {}).get("cpu")
     if rr:
         rdir = os.path.join(real, *rr.split("/"))
-        for need in ("tokenizer.json", ("model_int8.onnx", "model.onnx")):
-            names = (need,) if isinstance(need, str) else need
-            if not any(os.path.isfile(os.path.join(rdir, n)) for n in names):
-                raise InstallError(f"{rdir}: {names[0]} is missing: the release says it ships the reranker (reinstall it)")
+        for need in ("tokenizer.json", "model.onnx"):      # model.onnx is the fp32 model; the engine loads no other file
+            if not os.path.isfile(os.path.join(rdir, need)):
+                old_int8 = need == "model.onnx" and os.path.isfile(os.path.join(rdir, "model_int8.onnx"))
+                raise InstallError(f"{rdir}: {need} is missing: the release says it ships the reranker (reinstall it)"
+                                   + (" - it holds only the old model_int8.onnx; this program loads the fp32 model.onnx of the newer data release, "
+                                      "which the automatic data update fetches" if old_int8 else ""))
         env["SEARCH_CE_DIR"] = os.path.join(cur, *rr.split("/"))    # search_api.CE_DIR: the CPU cross-encoder (turning it off costs ~15 pt hit@1)
         env["SEARCH_CE_DEVICE"] = "cpu"                             # the iGPU default dir is a server path (/models/...): not on a home box
         env["SEARCH_REQUIRE_RERANKER"] = "1"                        # the engine refuses to start without it instead of quietly ranking worse

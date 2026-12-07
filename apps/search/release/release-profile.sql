@@ -1,4 +1,4 @@
--- Release profile — runs on the THROWAWAY CLONE's `serve` database (run-proto.sh), never on
+-- Release profile — runs on the THROWAWAY CLONE's `serve` database (the old export prototype, deleted), never on
 -- the live one. It makes the source pass export.py's guard (check_source):
 --   * no readable page text (ADR-059): docs.body / page_docs.body -> page_words(), the same
 --     function and rewrite as serve/box-profile.sql;

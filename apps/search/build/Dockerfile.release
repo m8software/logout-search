@@ -5,7 +5,7 @@
 #   docker build -f build/Dockerfile.release -t logout/release-build:1 \
 #       --build-context models=/path/to/models .          # a folder with the three model folders + models.lock.json
 # Then release.toml: [runner] image = "logout/release-build:1" (image_key = "name": bump the tag when this file changes),
-# and the pipeline.py stages that say container = true run in it. container = false stages (web indexes, restamps,
+# and the pipeline.py stages that say container = true run in it. container = false stages (web indexes, reused parts,
 # gov-states) run on the HOST: they call docker themselves (logout-tantivy-build:4, tools/tantivy-structure/Dockerfile,
 # its Rust base already pinned by digest) and need host python3 >= 3.11 + zstd.
 #

@@ -33,12 +33,17 @@ import tempfile
 import zlib
 
 
-def candidate_rows(candidate: str, sample: int, seed: int = 1) -> list:
-    """[(table, key, expected)] sampled from the candidate's parts (the newest rows win: a delta replaces a base row)."""
+def candidate_rows(candidate: str, sample: int, seed: int = 1, tmpdir: str = None) -> list:
+    """[(table, key, expected)] sampled from the candidate's parts (the newest rows win: a delta replaces a base row).
+    Two passes, so a base (about 300,000 answers) fits the publisher's 3 GB container: the first reads only the keys
+    (which part holds each key's newest row), the second decompresses just the sampled rows' bodies. 2026-11-24: the
+    one-pass version held every body in memory and was killed (exit -9) on the first base publish. The parts are
+    unpacked under tmpdir (the caller's work folder on disk; the container's own tmp is memory)."""
     mpath = os.path.join(candidate, "lists", "manifest.json")
     m = json.load(open(mpath, encoding="utf-8"))
-    rows = {}
-    with tempfile.TemporaryDirectory(prefix="compat-parts-") as tmp:
+    newest = {}                                            # (table, key) -> (at, part index)
+    with tempfile.TemporaryDirectory(prefix="compat-parts-", dir=tmpdir) as tmp:
+        raws = []
         for part in m["parts"]:
             xz = os.path.join(candidate, "lists", "parts", part["name"] + ".sqlite.xz")
             if not os.path.isfile(xz):
@@ -47,19 +52,28 @@ def candidate_rows(candidate: str, sample: int, seed: int = 1) -> list:
             with lzma.open(xz, "rb") as fi, open(raw, "wb") as fo:
                 for b in iter(lambda: fi.read(1 << 20), b""):
                     fo.write(b)
+            i = len(raws); raws.append(raw)
+            db = sqlite3.connect(f"file:{raw}?mode=ro", uri=True)
+            try:
+                for tbl in ("curated", "finished"):
+                    for key, at in db.execute(f"SELECT key, at FROM {tbl}"):
+                        newest[(tbl, key)] = (at, i)        # later parts replace earlier ones, as before
+            finally:
+                db.close()
+        keys = sorted(newest)
+        random.Random(seed).shuffle(keys)
+        out = []
+        for tbl, key in keys[:sample]:
+            raw = raws[newest[(tbl, key)][1]]
             db = sqlite3.connect(f"file:{raw}?mode=ro", uri=True)
             try:
                 meta = dict(db.execute("SELECT k, v FROM lists_meta").fetchall())
-                for t in ("curated", "finished"):
-                    for key, body, at in db.execute(f"SELECT key, body, at FROM {t}"):
-                        text = body if meta.get("body") == "plain" else zlib.decompress(body)
-                        rows[(t, key)] = (json.loads(text), at)
+                body = db.execute(f"SELECT body FROM {tbl} WHERE key = ?", (key,)).fetchone()[0]
             finally:
                 db.close()
-            os.remove(raw)
-    keys = sorted(rows)
-    random.Random(seed).shuffle(keys)
-    return [(t, k, rows[(t, k)][0]) for t, k in keys[:sample]], len(rows)
+            text = body if meta.get("body") == "plain" else zlib.decompress(body)
+            out.append((tbl, key, json.loads(text)))
+    return out, len(newest)
 
 
 def intake_function(tree: str):
@@ -145,7 +159,7 @@ def main() -> int:
     if refused or len(done) != files:
         problems.append(f"intake: {files} part(s), {len(done)} taken in, {refused} refused " + "; ".join(log)[:300])
     # 3. served back
-    sample, total = candidate_rows(a.candidate, a.sample)
+    sample, total = candidate_rows(a.candidate, a.sample, tmpdir=a.work)
     got = {"sampled": len(sample), "of": total, "matched": 0, "missing": 0, "different": 0}
     for table, key, expected in sample:
         value = st.get_finished(rid, key, 1e12) if table == "finished" else st.get_curated(rid, key)

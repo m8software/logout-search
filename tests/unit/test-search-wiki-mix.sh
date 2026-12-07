@@ -6,11 +6,10 @@ set -euo pipefail
 # REAL search_api.mix_wikipedia, no database: the card's article and the related articles the
 # card lists are not repeated in the results; at most two other articles stay near the top, each
 # between websites; the rest follow the websites; a leading article with no card stays first.
-# Usage: bash tests/unit/test-search-wiki-mix.sh   (PY=python with psycopg)
+# Usage: bash tests/unit/test-search-wiki-mix.sh   (PY=python)
 ################################################################################
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PY="${PY:-python3}"
-if ! "$PY" -c 'import psycopg' 2>/dev/null; then echo "SKIP: $PY lacks psycopg"; exit 0; fi
 API="${REPO}/apps/search/serve/api" "$PY" - <<'PY'
 import os, sys
 sys.path.insert(0, os.environ["API"])

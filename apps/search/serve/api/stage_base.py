@@ -10,7 +10,6 @@ import gov_state
 import json
 import os
 from stage_parts import part_run
-import psycopg
 import re
 import threading
 import start_trace
@@ -25,7 +24,6 @@ from search_api import (
     GOV_CODE_STATES,
     GOV_SAME_WORDS,
     LOCAL_TOWN_SQL,
-    LOOKUP_BACKEND,
     NAMED_TOWN_SQL,
     NAV_SCORE,
     NOMIC_DIR,
@@ -39,7 +37,6 @@ from search_api import (
     TABLES_TTL_S,
     TOWN_SQL,
     US_STATES,
-    WIKI_BACKEND,
     WIKI_EXACT_SCORE,
     WX_NEAREST_MIN_POP,
     WX_NEAREST_SQL,
@@ -56,7 +53,6 @@ from search_api import (
     _conn,
     _domain_of,
     _drop,
-    _drop_pool,
     _news_rows,
     _press_release_title,
     _rows,
@@ -2762,8 +2758,6 @@ def respells_known_words(q: str, fixed: str) -> bool:
     and refusing every word in 20 articles cost typo-site 2.2 points of hit@1 on rc8. Two spellings the index holds
     as one term ("languags", "language") are no respelling. Only when the two line up word for word: a join or a
     split ("face book" -> "facebook") is judged as before."""
-    if not (LOOKUP_BACKEND == "release" and WIKI_BACKEND == "tantivy-release"):       # doc_freq is the release index's
-        return False
     a, b = _TOKEN.findall(q.lower()), _TOKEN.findall(fixed.lower())
     changed = [(x, y) for x, y in zip(a, b) if x != y]
     if len(a) != len(b) or not changed:
@@ -2789,7 +2783,7 @@ def more_names(c, q: str, keys: list[str]) -> list[tuple]:
 
 def correct_wide(q: str) -> str | None:
     """The best-known name one slip from q, spelt with q's own spaces; None when there is none."""
-    if not TYPO_WIDE or LOOKUP_BACKEND != "release" or WIKI_BACKEND != "tantivy-release":
+    if not TYPO_WIDE:
         return None
     words = q.lower().split()
     plain = unaccent(" ".join(words))
@@ -2814,7 +2808,7 @@ def correct_wide(q: str) -> str | None:
 def correct_words(q: str) -> str | None:
     """Word by word: each rare word that is no dictionary word becomes the best-known dictionary word one slip away
     ("fill" in SEARCH_TYPO_WORDS). None when nothing changes or no word would be left as typed."""
-    if "fill" not in TYPO_WORDS or LOOKUP_BACKEND != "release" or WIKI_BACKEND != "tantivy-release" or not typo_words():
+    if "fill" not in TYPO_WORDS or not typo_words():
         return None
     words, known, wt = q.lower().split(), typo_words(), wiki_text()
     out = list(words)
@@ -2847,11 +2841,7 @@ def base_part(q: str, k: int, semantic: bool, learned: bool, correct: bool, ce: 
     return part_run("base", [q, k, semantic, learned, correct, ce], lambda: _search_retry(q, k, semantic, learned, correct, ce))
 
 def _search_retry(q: str, k: int, semantic: bool, learned: bool, correct: bool, ce: bool = True) -> list[dict]:
-    try:
-        return _search_corrected(q, k, semantic, learned, correct, ce)
-    except psycopg.OperationalError:
-        _drop_pool()                          # a serve swap terminated the pooled connections
-        return _search_corrected(q, k, semantic, learned, correct, ce)
+    return _search_corrected(q, k, semantic, learned, correct, ce)
 
 # A news outlet asked with news words leads with its own site (owner 2026-10-09: "cnn latest news", "cnn news
 # today" and "cnn world news" led with a Wikipedia article about a CNN programme, cnn.com second; "fox news today"

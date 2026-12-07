@@ -1,21 +1,27 @@
 # The search data release, as a pipeline (apps/search/build/pipeline.py). One file for every release: the per-release
-# values are [params] (--set on the command line), the per-machine ones are the paths under [runner] and the file:
-# inputs below (reference copy: buildbox, /data/release). The rc4..rc9p chains under release/buildbox/ were hand-edited copies of
-# each other; this replaces them. Every stage reads files and writes files into its own folder; a stage reruns only
-# when an input, its code, a param or its command changed (pipeline.py plan says which).
+# values are [params] (--set on the command line), the per-machine ones are three roots below and the release folders.
+# Every stage reads files and writes files into its own folder; a stage reruns only when an input, its code, a param or its
+# command changed (pipeline.py plan says which). No stage reads a database server: the rows of the build database are the
+# pinned files under {param.build_tables} (release/build_tables.py; written by tools/build-tables/export.sh from a copy of the build database).
 #
-#   python3 apps/search/build/pipeline.py apps/search/build/release.toml --work /data/release/build sources fetch
-#   python3 apps/search/build/pipeline.py apps/search/build/release.toml --work /data/release/build plan
-#   python3 apps/search/build/pipeline.py apps/search/build/release.toml --work /data/release/build run --to web-index-pages
+#   python3 apps/search/build/pipeline.py apps/search/build/release.toml --work WORK sources fetch
+#   python3 apps/search/build/pin_inputs.py verify INPUTS_ROOT --lock INPUTS.lock.json       (before any stage:)
+#   python3 apps/search/build/pipeline.py apps/search/build/release.toml --work WORK --set release=ID --set previous=ID \
+#       --set previous_root=DIR plan | run [--to assemble-test]
+#   python3 apps/search/release/data_build.py full ...   the one command for a whole build: pin verify, these stages, the data checks, the daily rebase
 #
-# Bridges (kind = "bridge:postgres") are the stages that still read the Postgres COPY: `status` counts them. The exit
-# from Postgres (docs/internal/SEARCH-POSTGRES-EXIT.md) is done when that count is 0 and [bridges] is deleted.
+# Where it runs is not in this file: --set inputs_root=/where/the/pinned/inputs/are (and models_dir, previous_root). The
+# defaults are testbox's layout (/opt/logout-release), the machine the inputs were copied to on 2026-11-24.
 
 [pipeline]
 name = "release"
 version = 1
 # hashed into every stage's key besides each stage's own `code`
 code = ["build/pipeline.py"]
+# params with no value in this file: `run` refuses until the build command gives them (--set release=ID --set previous=ID)
+required_params = ["release", "previous", "previous_root", "previous_publish", "inputs_lock", "models_lock"]
+# every pinned input tree is verified against its lock before the first stage reads it (pin_inputs.py verify)
+verify_inputs = [["{param.inputs_root}", "{param.inputs_lock}"], ["{param.models_dir}", "{param.models_lock}"]]
 
 [runner]
 repo = ".."                                   # apps/search: mounted at /code in the container, {code} on the host
@@ -25,19 +31,21 @@ image_key = "name"                            # keys name the image tag, so a wo
 container = true                              # the default; a stage says container = false to run on the host
 mounts = ["/usr/bin/zstd:/usr/bin/zstd:ro", "/usr/lib/x86_64-linux-gnu/libzstd.so.1:/usr/lib/x86_64-linux-gnu/libzstd.so.1:ro"]
 env = { PYTHONPATH = "/w/pylib", SQLITE_TMPDIR = "/w/tmp", TMPDIR = "/w/tmp", PHRASES_SQL = "/code/serve/phrases.sql", NO_PAGE_TEXT_CHECK = "/code/serve/no-page-text-check.sql", PYTHONDONTWRITEBYTECODE = "1" }
-host_env = { DOCKER = "docker", BRIDGE_PG_DIR = "/data/release/pg", BRIDGE_PG_NAME = "build-pg" }
+host_env = { DOCKER = "docker" }
 
 [params]
-release = "proto-20261104-rc14"               # the release id being built
-previous = "proto-20261102-rc13"              # the previous release: stable ids (--previous) and the reused parts
-previous_dir = "/data/release/w/rc13-prev"                       # its registry, lookup folder, pictures, facts (rc11's stage outputs)
-previous_web = "/data/release/w/proto-20261002-testbox/rc9p-web"    # its text indexes
-previous_wiki = "/data/release/w/rc13-prev/text/wiki"            # the Wikipedia index reused since rc9 (rc11's copy)
-previous_ivf = "/data/release/w/rc13-prev/vectors/ivf"
-pages_ivf = "/data/release/j532/semp14/pages-ivf1000"     # meaning search over the pages (pages_vec.py + ivf_build.py on the workstation, built for this release id)
-previous_publish = "/data/release/j532/rc13pub/publish"   # its download folder: unchanged files keep their .xz (assemble --reuse-publish)
-pgcopy = "build-db-tables-2026-10-20+se_authors+rc10-pages+rc11-stubs"     # WHICH copy of the build database the bridges read: change it when the copy changes
-pages_store = "/data/release/j532/pstore14"     # the inner pages as files (release/pages_store.py): page_docs no longer comes from pgcopy
+release = ""                                  # the release id being built: --set release=ID (required_params)
+previous = ""                                 # the previous release: --set previous=ID (stable ids, --previous, and the reused parts)
+previous_root = ""                            # the previous release's folder as assemble.py writes it (registry.sqlite, lookup.sqlite, text/, vectors/, facts.sqlite): --set previous_root=DIR (required_params)
+previous_publish = ""                         # its download folder: unchanged files keep their .xz (assemble --reuse-publish); --set previous_publish=DIR
+inputs_root = "/opt/logout-release/in"        # the pinned inputs (pin_inputs.py). --set inputs_root=... on another machine: nothing below names a machine
+models_dir = "/opt/logout-release/models"     # bge-small, nomic-embed-text-v1.5, rerank-turbo-jevfree (models.lock.json)
+inputs_lock = ""                              # inputs.lock.json of inputs_root (pin_inputs.py pin; includes build-tables/): --set inputs_lock=FILE (required_params)
+models_lock = ""                              # models.lock.json of models_dir: --set models_lock=FILE (required_params)
+inputs_verify = "full"                        # "fast" = size and mtime only (catches a half-copied tree, is not the proof for a release)
+build_tables = "{param.inputs_root}/build-tables"      # the rows of the build database as files (build_tables.py), pinned with the rest
+pages_ivf = "{param.inputs_root}/j532/semp14/pages-ivf1000"    # meaning search over the pages (pages_vec.py + ivf_build.py, built for this release id)
+pages_store = "{param.inputs_root}/j532/pstore14"              # the inner pages as files (release/pages_store.py)
 registry_unchanged = "wiki,place,account,youtube,stock,link"     # types that may not move in this release (regdiff check); sites and pages may
 restamp_reason = "the Wikipedia articles and their ids are unchanged since this file was built, and a rebuild from the same inputs gives the same rows"
 
@@ -54,12 +62,6 @@ sha256 = "85752fb28977082f6e631636f1e9b8f97513947f75aaf1338c47ffa87207f513"   # 
 url = "https://en-word.net/static/english-wordnet-2025.xml.gz"
 sha256 = "9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe"   # fetched 2026-10-30; Open English WordNet 2025, CC BY 4.0
 
-# ---- the bridge: a throwaway Postgres over the copied tables, up before a bridge stage and down after it -----------
-[bridges.postgres]
-up = ["bash", "build/bridge-postgres.sh", "up"]
-down = ["bash", "build/bridge-postgres.sh", "down"]
-env = { PG_DSN = "host=127.0.0.1 dbname=search user=search", PG_SEARCH_DSN = "host=127.0.0.1 dbname=search user=search", PGHOST = "127.0.0.1", PGDATABASE = "search", PGUSER = "search" }
-
 # ---- layer 2/3: stages ----------------------------------------------------------------------------------------------
 [stages.gov-states]
 # which state a state, county, city or district .gov belongs to (CISA registry, public domain) -> gov-states.json
@@ -75,7 +77,7 @@ check = ["python3", "{code}/release/gov_states.py", "check", "{out}/gov-states.j
 # nsi-p856.tsv is Wikidata's answer for `brand_sites.py qids`, asked once before the build (a stage does not call out).
 container = false
 code = ["release/brand_sites.py"]
-inputs = { nsi = "source:nsi", p856 = "file:/data/release/rc5in/nsi-p856.tsv" }
+inputs = { nsi = "source:nsi", p856 = "file:{param.inputs_root}/rc5in/nsi-p856.tsv" }
 outputs = ["brand-sites.tsv"]
 cmd = ["python3", "{code}/release/brand_sites.py", "build", "{in.nsi}", "{in.p856}", "{out}/brand-sites.tsv"]
 check = ["python3", "{code}/release/brand_sites.py", "check", "{out}/brand-sites.tsv"]
@@ -90,29 +92,28 @@ cmd = ["python3", "{code}/release/typo_words.py", "build", "{in.oewn}", "{out}/t
 check = ["python3", "{code}/release/typo_words.py", "check", "{out}/typo-words.txt"]
 
 [stages.stage-sqlite]
-# BRIDGE: the lookup builder's staging copy of ~22 tables (build.py stage) with own rank, the block lists and UT1's file
-kind = "bridge:postgres"
-code = ["tools/sqlite_lookups/build.py", "importer/ccpages.py", "release/pages_store.py", "release/pg-word-chars.txt"]
-inputs = { own = "file:/data/release/rc5in/own_rank_G.tsv", ut1 = "file:/data/release/rc5in/ut1-unsafe.tsv.gz", blocked = "file:/data/release/rc5in/blocked.tsv", db = "opaque:{param.pgcopy}", pages = "file:{param.pages_store}" }
+# the lookup builder's staging copy of ~22 tables (build.py stage): the build tables' rows, then own rank, the block lists and UT1's file
+code = ["tools/sqlite_lookups/build.py", "release/build_tables.py", "importer/ccpages.py", "release/pages_store.py", "release/pg-word-chars.txt"]
+inputs = { own = "file:{param.inputs_root}/rc5in/own_rank_G.tsv", ut1 = "file:{param.inputs_root}/rc5in/ut1-unsafe.tsv.gz", blocked = "file:{param.inputs_root}/rc5in/blocked.tsv", tables = "file:{param.build_tables}", pages = "file:{param.pages_store}" }
 outputs = ["stage.sqlite"]
 memory = "3g"
-options = ["--network", "container:build-pg", "-w", "/code/tools/sqlite_lookups"]
-cmd = ["env", "SEARCH_PAGES_STORE={in.pages}", "python", "-c", "import sys, build, psycopg; pg = psycopg.connect(); pg.execute('SET statement_timeout = 0'); build.stage(pg, sys.argv[1], sys.argv[2], ut1_unsafe=sys.argv[3], blocked=sys.argv[4]).close()", "{out}/stage.sqlite", "{in.own}", "{in.ut1}", "{in.blocked}"]
+options = ["-w", "/code/tools/sqlite_lookups"]
+cmd = ["env", "SEARCH_PAGES_STORE={in.pages}", "python", "-c", "import sys, build; build.stage(sys.argv[5], sys.argv[1], sys.argv[2], ut1_unsafe=sys.argv[3], blocked=sys.argv[4]).close()", "{out}/stage.sqlite", "{in.own}", "{in.ut1}", "{in.blocked}", "{in.tables}"]
 
 [stages.registry]
 # every document's id, from the staged universe and the dated places release; ids stable against the previous registry
-code = ["release/release_v1.py", "release/registry_idents.py", "build/regdiff.py"]
-inputs = { stage = "stage:stage-sqlite/stage.sqlite", prev = "file:{param.previous_dir}/registry.sqlite", places = "file:/data/release/places-2026-10-23-us" }
+code = ["release/release_v1.py", "release/registry_idents.py", "release/regdiff.py"]
+inputs = { stage = "stage:stage-sqlite/stage.sqlite", prev = "file:{param.previous_root}/registry.sqlite", places = "file:{param.inputs_root}/places-2026-10-23-us" }
 outputs = ["registry.sqlite"]
 memory = "4g"
 env = { RELEASE_ID = "{param.release}" }
 cmd = ["python", "/code/release/release_v1.py", "registry", "{out}/registry.sqlite", "{param.release}", "--previous", "{in.prev}", "--from-stage", "{in.stage}", "--places-dir", "{in.places}"]
-check = ["python", "/code/build/regdiff.py", "{in.prev}", "{out}/registry.sqlite", "--unchanged", "{param.registry_unchanged}"]
+check = ["python", "/code/release/regdiff.py", "{in.prev}", "{out}/registry.sqlite", "--unchanged", "{param.registry_unchanged}"]
 
 [stages.lookup]
 # lookup.sqlite, places-*.sqlite, hours-web.sqlite and a fresh typo index; ids stable against the previous lookup folder
 code = ["tools/sqlite_lookups", "release/release_v1.py"]
-inputs = { registry = "stage:registry/registry.sqlite", stage = "stage:stage-sqlite/stage.sqlite", places = "file:/data/release/places-2026-10-23-us", prev = "file:{param.previous_dir}/lookup" }
+inputs = { registry = "stage:registry/registry.sqlite", stage = "stage:stage-sqlite/stage.sqlite", places = "file:{param.inputs_root}/places-2026-10-23-us", prev = "file:{param.previous_root}" }
 outputs = ["lookup"]
 memory = "6g"
 options = ["-w", "/code/tools/sqlite_lookups"]
@@ -122,49 +123,44 @@ check = ["python", "/code/release/release_v1.py", "sqlguard", "{in.registry}", "
 [stages.typo]
 # the typo index as a monthly segment delta on the previous release's (ships small), else a rebuild
 code = ["release/typo_month.py", "release/update_common.py"]
-inputs = { prev_typo = "file:{param.previous_dir}/lookup/text/typo", prev_lookup = "file:{param.previous_dir}/lookup/lookup.sqlite", lookup = "stage:lookup/lookup/lookup.sqlite" }
+inputs = { prev_typo = "file:{param.previous_root}/text/typo", prev_lookup = "file:{param.previous_root}/lookup.sqlite", lookup = "stage:lookup/lookup/lookup.sqlite" }
 outputs = ["typo"]
 memory = "4g"
 cmd = ["python", "/code/release/typo_month.py", "{in.prev_typo}", "{in.prev_lookup}", "{in.lookup}", "{out}/typo", "{param.release}"]
 
 [stages.signals]
-# BRIDGE: popularity numbers per document (own rank, inlinks off)
-kind = "bridge:postgres"
-code = ["release/release_v1.py"]
-inputs = { registry = "stage:registry/registry.sqlite", own = "file:/data/release/rc5in/own_rank_G.tsv", db = "opaque:{param.pgcopy}" }
+# popularity numbers per document (own rank, inlinks off); the numbers of the build database are the pinned signals.sqlite
+code = ["release/release_v1.py", "release/build_tables.py"]
+inputs = { registry = "stage:registry/registry.sqlite", own = "file:{param.inputs_root}/rc5in/own_rank_G.tsv", tables = "file:{param.build_tables}" }
 outputs = ["signals.bin"]
 memory = "4g"
-options = ["--network", "container:build-pg"]
 env = { RELEASE_ID = "{param.release}" }
-cmd = ["python", "/code/release/release_v1.py", "signals", "{in.registry}", "{out}/signals.bin", "{param.release}", "--own-rank", "{in.own}"]
+cmd = ["python", "/code/release/release_v1.py", "signals", "{in.registry}", "{out}/signals.bin", "{param.release}", "--own-rank", "{in.own}", "--tables", "{in.tables}"]
 check = ["python", "/code/release/release_v1.py", "sigdump", "{out}/signals.bin"]
 
 [stages.web-input]
-# BRIDGE: the rows of the three web text indexes (sites, pages, anchors); a government page gets its state's word
-kind = "bridge:postgres"
-code = ["release/release_v1.py", "release/gov_states.py", "serve/api/gov_state.py", "release/pages_store.py", "release/pg-word-chars.txt"]
-inputs = { registry = "stage:registry/registry.sqlite", gov = "stage:gov-states/gov-states.json", db = "opaque:{param.pgcopy}", pages = "file:{param.pages_store}" }
+# the rows of the three web text indexes (sites, pages, anchors); a government page gets its state's word. Sites and
+# anchors from the build tables, pages from the pages store.
+code = ["release/release_v1.py", "release/build_tables.py", "release/gov_states.py", "serve/api/gov_state.py", "release/pages_store.py", "release/pg-word-chars.txt"]
+inputs = { registry = "stage:registry/registry.sqlite", gov = "stage:gov-states/gov-states.json", tables = "file:{param.build_tables}", pages = "file:{param.pages_store}" }
 outputs = ["webinput"]
 memory = "2500m"
-options = ["--network", "container:build-pg"]
 env = { RELEASE_ID = "{param.release}" }
-cmd = ["env", "SEARCH_PAGES_STORE={in.pages}", "python", "/code/release/release_v1.py", "web-input", "{in.registry}", "{out}/webinput", "{param.release}", "{in.gov}"]
+cmd = ["env", "SEARCH_PAGES_STORE={in.pages}", "python", "/code/release/release_v1.py", "web-input", "{in.registry}", "{out}/webinput", "{param.release}", "{in.gov}", "--tables", "{in.tables}"]
 
 [stages.anchor-phrases]
-# BRIDGE: anchor-phrases.sqlite (exact anchor text per site)
-kind = "bridge:postgres"
-code = ["release/release_v1.py"]
-inputs = { registry = "stage:registry/registry.sqlite", db = "opaque:{param.pgcopy}" }
+# anchor-phrases.sqlite (exact anchor text per site)
+code = ["release/release_v1.py", "release/build_tables.py"]
+inputs = { registry = "stage:registry/registry.sqlite", tables = "file:{param.build_tables}" }
 outputs = ["anchor-phrases.sqlite"]
 memory = "2500m"
-options = ["--network", "container:build-pg"]
 env = { RELEASE_ID = "{param.release}" }
-cmd = ["python", "/code/release/release_v1.py", "anchor-phrases", "{in.registry}", "{out}/anchor-phrases.sqlite", "{param.release}"]
+cmd = ["python", "/code/release/release_v1.py", "anchor-phrases", "{in.registry}", "{out}/anchor-phrases.sqlite", "{param.release}", "--tables", "{in.tables}"]
 
 [stages.pictures]
 # pictures.sqlite from the card-images working file (no database)
 code = ["release/release_v1.py"]
-inputs = { card = "file:/data/release/pics/card-images.sqlite", registry = "stage:registry/registry.sqlite" }
+inputs = { card = "file:{param.inputs_root}/pics/card-images.sqlite", registry = "stage:registry/registry.sqlite" }
 outputs = ["pictures.sqlite"]
 memory = "4g"
 cmd = ["python", "/code/release/release_v1.py", "pictures-from", "{in.card}", "{in.registry}", "{out}/pictures.sqlite", "{param.release}"]
@@ -172,7 +168,7 @@ cmd = ["python", "/code/release/release_v1.py", "pictures-from", "{in.card}", "{
 [stages.kinds]
 # kinds.sqlite from the judged open-tier dump, kind-name vectors from bge-small (in the image)
 code = ["release/release_v1.py", "release/kinds_build.py"]
-inputs = { registry = "stage:registry/registry.sqlite", dump = "file:/data/release/kindsin/judged-tables.sql.gz" }
+inputs = { registry = "stage:registry/registry.sqlite", dump = "file:{param.inputs_root}/kindsin/judged-tables.sql.gz" }
 outputs = ["kinds.sqlite"]
 memory = "5g"
 env = { RELEASE_ID = "{param.release}" }
@@ -182,7 +178,7 @@ check = ["python", "/code/release/release_v1.py", "sqlguard", "{out}/kinds.sqlit
 [stages.hostranks]
 # host TAB our rank: the popularity order of the web indexes
 container = false
-inputs = { own = "file:/data/release/rc5in/own_rank_G.tsv" }
+inputs = { own = "file:{param.inputs_root}/rc5in/own_rank_G.tsv" }
 outputs = ["hostranks.tsv"]
 cmd = ["sh", "-c", "cut -f1,3 \"$1\" > \"$2\"", "hostranks", "{in.own}", "{out}/hostranks.tsv"]
 
@@ -210,30 +206,30 @@ cmd = ["bash", "{code}/build/stage-web-index.sh", "{out}", "anchors", "{in.regis
 # ---- parts reused from the previous release (the Wikipedia ids did not move): a copy with the new stamp ---------------
 [stages.wiki-index]
 container = false
-code = ["build/restamp.py", "build/tvstamp.py"]
-inputs = { prev = "file:{param.previous_wiki}" }
+code = ["build/reuse_part.py", "build/tvstamp.py"]
+inputs = { prev = "file:{param.previous_root}/text/wiki" }
 outputs = ["wiki"]
-cmd = ["python3", "{code}/build/restamp.py", "tantivy", "{in.prev}", "{out}/wiki", "{param.release}", "wiki"]
+cmd = ["python3", "{code}/build/reuse_part.py", "tantivy", "{in.prev}", "{out}/wiki", "{param.release}", "wiki"]
 
 [stages.ivf]
 container = false
-code = ["build/restamp.py"]
-inputs = { prev = "file:{param.previous_ivf}" }
+code = ["build/reuse_part.py"]
+inputs = { prev = "file:{param.previous_root}/vectors/ivf" }
 outputs = ["ivf"]
-cmd = ["python3", "{code}/build/restamp.py", "ivf", "{in.prev}", "{out}/ivf", "{param.release}"]
+cmd = ["python3", "{code}/build/reuse_part.py", "ivf", "{in.prev}", "{out}/ivf", "{param.release}"]
 
 [stages.facts]
 container = false
-code = ["build/restamp.py"]
-inputs = { prev = "file:{param.previous_dir}/facts.sqlite" }
+code = ["build/reuse_part.py"]
+inputs = { prev = "file:{param.previous_root}/facts.sqlite" }
 outputs = ["facts.sqlite"]
-cmd = ["python3", "{code}/build/restamp.py", "sqlite", "{in.prev}", "{out}/facts.sqlite", "{param.release}", "{param.restamp_reason}"]
+cmd = ["python3", "{code}/build/reuse_part.py", "sqlite", "{in.prev}", "{out}/facts.sqlite", "{param.release}", "{param.restamp_reason}"]
 
 # ---- layer 4: the release folder (unsigned: the manifest is signed on the workstation, the key never leaves it) -------
 [stages.assemble]
 # what ships: the release and its download folder (xz, files in parallel, unchanged files reused from the previous one)
 code = ["release/assemble.py", "release/release_check.py", "release/gov_states.py", "release/brand_sites.py", "release/typo_words.py", "serve/api/ranker.json", "release/english.stop"]
-inputs = { typowords = "stage:typo-words/typo-words.txt", brandsites = "stage:brand-sites/brand-sites.tsv", registry = "stage:registry/registry.sqlite", signals = "stage:signals/signals.bin", lookup = "stage:lookup/lookup", typo = "stage:typo/typo", pictures = "stage:pictures/pictures.sqlite", kinds = "stage:kinds/kinds.sqlite", anchors = "stage:anchor-phrases/anchor-phrases.sqlite", facts = "stage:facts/facts.sqlite", wiki = "stage:wiki-index/wiki", sites = "stage:web-index-sites/sites", pages = "stage:web-index-pages/pages", anchidx = "stage:web-index-anchors/anchors", ivf = "stage:ivf/ivf", gov = "stage:gov-states/gov-states.json", models = "file:/data/release/models", pages_ivf = "file:{param.pages_ivf}", prevpub = "file:{param.previous_publish}" }
+inputs = { typowords = "stage:typo-words/typo-words.txt", brandsites = "stage:brand-sites/brand-sites.tsv", registry = "stage:registry/registry.sqlite", signals = "stage:signals/signals.bin", lookup = "stage:lookup/lookup", typo = "stage:typo/typo", pictures = "stage:pictures/pictures.sqlite", kinds = "stage:kinds/kinds.sqlite", anchors = "stage:anchor-phrases/anchor-phrases.sqlite", facts = "stage:facts/facts.sqlite", wiki = "stage:wiki-index/wiki", sites = "stage:web-index-sites/sites", pages = "stage:web-index-pages/pages", anchidx = "stage:web-index-anchors/anchors", ivf = "stage:ivf/ivf", gov = "stage:gov-states/gov-states.json", models = "file:{param.models_dir}", pages_ivf = "file:{param.pages_ivf}", prevpub = "file:{param.previous_publish}" }
 outputs = ["release", "publish"]
 memory = "4g"
 options = ["-w", "/code/release"]
@@ -251,7 +247,7 @@ check = ["python", "/code/release/release_v1.py", "check", "{out}/release", "--t
 [stages.assemble-test]
 # the same release without the download folder, for acceptance: `run --to assemble-test` (rc12: the release in ~15 s; xz of the download folder took ~90 min)
 code = ["release/assemble.py", "release/release_check.py", "release/gov_states.py", "release/brand_sites.py", "release/typo_words.py", "serve/api/ranker.json", "release/english.stop"]
-inputs = { typowords = "stage:typo-words/typo-words.txt", brandsites = "stage:brand-sites/brand-sites.tsv", registry = "stage:registry/registry.sqlite", signals = "stage:signals/signals.bin", lookup = "stage:lookup/lookup", typo = "stage:typo/typo", pictures = "stage:pictures/pictures.sqlite", kinds = "stage:kinds/kinds.sqlite", anchors = "stage:anchor-phrases/anchor-phrases.sqlite", facts = "stage:facts/facts.sqlite", wiki = "stage:wiki-index/wiki", sites = "stage:web-index-sites/sites", pages = "stage:web-index-pages/pages", anchidx = "stage:web-index-anchors/anchors", ivf = "stage:ivf/ivf", gov = "stage:gov-states/gov-states.json", models = "file:/data/release/models", pages_ivf = "file:{param.pages_ivf}" }
+inputs = { typowords = "stage:typo-words/typo-words.txt", brandsites = "stage:brand-sites/brand-sites.tsv", registry = "stage:registry/registry.sqlite", signals = "stage:signals/signals.bin", lookup = "stage:lookup/lookup", typo = "stage:typo/typo", pictures = "stage:pictures/pictures.sqlite", kinds = "stage:kinds/kinds.sqlite", anchors = "stage:anchor-phrases/anchor-phrases.sqlite", facts = "stage:facts/facts.sqlite", wiki = "stage:wiki-index/wiki", sites = "stage:web-index-sites/sites", pages = "stage:web-index-pages/pages", anchidx = "stage:web-index-anchors/anchors", ivf = "stage:ivf/ivf", gov = "stage:gov-states/gov-states.json", models = "file:{param.models_dir}", pages_ivf = "file:{param.pages_ivf}" }
 outputs = ["release"]
 memory = "4g"
 options = ["-w", "/code/release"]

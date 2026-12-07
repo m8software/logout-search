@@ -153,7 +153,8 @@ def report(data: str, port: int, version: str, platform: str, frozen: bool, *, g
     for k, label in (("program", "program"), ("data", "data"), ("addon_result", "add-ons"), ("lists_result", "answers")):
         v = st.get(k)
         if isinstance(v, dict) and (v.get("why") or v.get("action") == "failed" or v.get("lists") == "failed"):
-            L.append(f"  {label}: {v.get('action') or v.get('lists')} - {v.get('why')}")
+            err = "ERROR " if v.get("lists") == "skipped" else ""      # answers not taken in is an error
+            L.append(f"  {err}{label}: {v.get('action') or v.get('lists')} - {v.get('why')}")
     if st.get("failed"):
         L.append("  versions that failed their self-test here (not tried again): " + "; ".join(f"{k} {', '.join(v)}" for k, v in st["failed"].items() if v))
     sr = st.get("selftest")

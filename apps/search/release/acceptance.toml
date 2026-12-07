@@ -1,0 +1,15 @@
+# Thresholds of the daily data acceptance (release/daily_acceptance.py). PROVISIONAL.
+[acceptance]
+provisional = true
+# the flagged searches (twin/golden/expect.tsv): enforced names whose card, official site or first result differs between the old and the new release's engine
+max_flagged_failures = 0
+# the fixed 2,000 names (twin/golden/diff-names.txt): the share the new release answers differently from the previous one.
+# UNMEASURED PLACEHOLDER. No real daily hop has been run through this tool. The only number on record is a different quantity: a
+# synthetic delta (40 titles changed, 15 documents removed) affected 118 of 1,000 STORED answers (11.8 %, precompute-plan.md "Phase 4
+# measured"); and 25-35 % of articles changing is a multi-week gap, not a day. 15 is that figure with headroom and would pass a day
+# that moved a tenth of the names: it is a tripwire for a broken release, not a quality bar. Replace it with the median and the
+# worst of the first real daily hops (every acceptance.json carries its own numbers).
+max_diff_pct = 15.0
+# names that could not be fetched from either engine (a down engine must not read as "no change")
+max_unreachable_pct = 1.0
+basis = "unmeasured placeholder (11.8 % of stored answers affected in one synthetic hop, a different quantity); replace with measured daily hops"

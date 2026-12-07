@@ -6,10 +6,8 @@ and Wikipedia articles, "Inception (film)" asked as "inception"). Each is asked 
 (/instant?full=1) plus warm=1, which recomputes an entry past half its life: with a cycle of a quarter of the
 engine's static TTL, a name never expires between visits. No query a person typed is read or kept.
 
-Every WARM_EVERY_S seconds: pg_prewarm('read') over the serving database's indexes (~16 GB;
-cheap while they sit in the ZFS ARC, restores them after a reboot or an evicting read) and
-one real search through search-api, which also exercises the query path and the embedding
-model. Logs each pass's duration: a slow pass means search had gone cold.
+(The Postgres pg_prewarm pass that used to run without WARM_HEAD was removed with the database: WARM_HEAD
+is the warmer.)
 """
 import collections
 import json
@@ -22,10 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-EVERY = int(os.environ.get("WARM_EVERY_S", "900"))
 API = os.environ.get("WARM_API", "http://search-api:8090")
-PREWARM = ("SELECT count(*) FROM (SELECT pg_prewarm(c.oid, 'read') FROM pg_class c "
-           "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'i') x")
 
 
 HEAD = int(os.environ.get("WARM_HEAD", "0"))
@@ -459,24 +454,6 @@ def head_cycle(api: str = API, lst=None, cycle_s: float | None = None, last_fp: 
             f"; store {fp or 'off'}{warn}")
 
 
-def once() -> str:
-    import psycopg
-    t0 = time.time()
-    try:
-        with psycopg.connect(autocommit=True, connect_timeout=10) as c:
-            c.execute("CREATE EXTENSION IF NOT EXISTS pg_prewarm")
-            n = c.execute(PREWARM).fetchone()[0]
-    except Exception as e:  # the next pass tries again
-        return f"prewarm failed: {type(e).__name__}"
-    t1 = time.time()
-    try:
-        r = json.load(urllib.request.urlopen(f"{API}/search?k=3&q=wikipedia", timeout=15))
-        probe = f"{len(r.get('results', []))} results"
-    except Exception as e:
-        probe = f"search failed: {type(e).__name__}"
-    return f"warmed {n} indexes in {t1 - t0:.1f} s; probe search {time.time() - t1:.2f} s ({probe})"
-
-
 def in_process(handler_cls, delay_s: float | None = None) -> None:
     """The head warmer inside an engine process (2026-11-04: the home engine answers over WebRTC and has no HTTP
     port): the same cycle and list, asking search_api's /instant code directly with warm=1. Never returns."""
@@ -530,11 +507,8 @@ def _loop(label: str, cycle) -> None:
 
 
 if __name__ == "__main__":
-    if HEAD:
-        time.sleep(int(os.environ.get("WARM_HEAD_DELAY_S", "120")))     # let the engine load after a restart
+    if not HEAD:
+        sys.exit("warm.py: WARM_HEAD=<names> is not set; the Postgres prewarm it did without it was removed")
+    time.sleep(int(os.environ.get("WARM_HEAD_DELAY_S", "120")))     # let the engine load after a restart
     while True:
-        if HEAD:
-            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), head_cycle(), flush=True)
-            continue
-        print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), once(), flush=True)
-        time.sleep(EVERY)
+        print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), head_cycle(), flush=True)

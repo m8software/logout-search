@@ -169,6 +169,7 @@ for _p in (HERE, release_dir()):
         sys.path.insert(0, _p)
 import install  # noqa: E402  (installer/install.py: engine_env, wait_ready, the install itself)
 import release_ptr  # noqa: E402
+install.PROGRAM_VERSION = VERSION                  # published files may say "needs program >= X"; install.check_needs_program compares
 
 
 def program() -> list:
@@ -197,7 +198,7 @@ def run_engine() -> None:
 def check_imports() -> int:
     """The libraries the engine needs, with versions: proves a bundle carries them."""
     out = {}
-    for name in ("numpy", "tantivy", "onnxruntime", "tokenizers", "psycopg"):
+    for name in ("numpy", "tantivy", "onnxruntime", "tokenizers"):
         try:
             m = __import__(name)
             out[name] = getattr(m, "__version__", "?")

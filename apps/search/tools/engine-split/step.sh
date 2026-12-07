@@ -4,11 +4,9 @@ set -euo pipefail
 M=$1; R=${REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}; A=$R/apps/search/serve/api; E=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd $R
 python3 $E/split_tool.py $A $M | tail -4
-# copy lists
-sed -i "s/ stage_version\.py\b/ stage_version.py $M.py/" $A/Dockerfile $A/Dockerfile.rtc
-sed -i "s/ stage_version\.py\b/ stage_version.py $M.py/" apps/search/tools/dev-engine.sh
-sed -i "s/\"stage_version.py\"/\"stage_version.py\", \"$M.py\"/" apps/search/installer/bundle/build.py
-git diff --stat -- $A/Dockerfile $A/Dockerfile.rtc apps/search/tools/dev-engine.sh apps/search/installer/bundle/build.py | tail -1
+# the copy list: one file since (the Dockerfiles, dev-engine.sh and the bundle read it)
+sed -i "s/^stage_version\.py\$/stage_version.py\n$M.py/" $A/engine-files.txt
+git diff --stat -- $A/engine-files.txt | tail -1
 python3 -m py_compile $A/search_api.py $A/$M.py && echo compiled
 python3 $E/undef.py $A | tail -3
 python3 $E/part-versions.py $A > $E/step-versions.json && diff -q $E/base-versions.json $E/step-versions.json && echo "versions IDENTICAL"

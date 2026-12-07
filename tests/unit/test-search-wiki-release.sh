@@ -70,11 +70,6 @@ print("snippet cut", all(len(l) <= 300 for _t, l, _s in r))
 print("stopwords", m.wiki_rows("the of and", 5))
 print("k", len(m.wiki_rows("dog wolf running", 2)))
 print("removed skipped", "Gone" not in [t for t, _l, _s in m.wiki_rows("removed article", 5)])
-m.lookups = lambda: None
-try:
-    m.wiki_rows("dog", 3); print("no lookups served")
-except RuntimeError as e:
-    print("no lookups refused")
 m._wiki_text = None; m.WIKI_BACKEND = "tantivy-release"; os.environ["SEARCH_WIKI_INDEX"] = "/nonexistent/wiki"
 try:
     m.wiki_text(); print("missing index served")
@@ -91,6 +86,5 @@ expect "snippet cut True" "the lead is cut at 300 characters like _wiki() shows 
 expect "stopwords []" "a query of only stopwords matches nothing"
 expect "k 2" "k limits the rows"
 expect "removed skipped True" "a doc_id the registry no longer knows is skipped, not shown"
-expect "no lookups refused" "without SEARCH_LOOKUP_BACKEND=release the backend fails loudly"
 expect "missing index refused" "a missing index is an error, never a quiet fall back"
 echo ""; echo "Total: $((PASS+FAIL))  PASS: $PASS  FAIL: $FAIL"; [[ $FAIL -eq 0 ]]

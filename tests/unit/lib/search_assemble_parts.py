@@ -60,9 +60,10 @@ import random  # noqa: E402
 open(os.path.join(nm, "model.onnx"), "wb").write(random.Random(7).randbytes(4096))          # seeded (same bytes every run), incompressible: stored as is by --publish
 open(os.path.join(nm, "tokenizer.json"), "w").write(json.dumps({"stand-in": "not the real tokenizer"}) + "\n" * 50)
 args += ["--nomic-dir", nm]
-rr = os.path.join(parts, "rerank")             # the real file names of rerank-turbo (model_int8.onnx + tokenizer.json), tiny stand-in bytes
+rr = os.path.join(parts, "rerank")             # the real file names of rerank-turbo (model.onnx + tokenizer.json), tiny stand-in bytes
 os.makedirs(rr, exist_ok=True)
-open(os.path.join(rr, "model_int8.onnx"), "wb").write(random.Random(11).randbytes(2048))
+open(os.path.join(rr, "model.onnx"), "wb").write(random.Random(11).randbytes(2048))
+open(os.path.join(rr, "model_int8.onnx"), "wb").write(random.Random(12).randbytes(512))   # a leftover int8 file: assemble.py leaves it out
 open(os.path.join(rr, "tokenizer.json"), "w").write(json.dumps({"stand-in": "not the real reranker tokenizer"}) + "\n" * 50)
 args += ["--rerank-dir", rr]
 km = os.path.join(parts, "kindsmodel")         # the file names of bge-small-en-v1.5; NOT passed by default (a release has it only with --kinds)

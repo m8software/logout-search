@@ -18,6 +18,9 @@ an item, the value's own article doc_id. The engine reads it through serve/api/f
         titles -> doc_ids through registry.sqlite (a title shared by two articles belongs to the lowest
         page_id, the registry's rule); pageviews from signals.bin order list rows and, with --top N,
         keep only the N most-viewed subject articles; stamped like every release SQLite
+    facts_build.py build ... --article-values TSV
+        also the values the articles themselves state (release/article_facts.py extract, a person's height:),
+        kept in article_values beside Wikidata's; the engine shows both when they differ by an inch
     facts_build.py rank OUT.sqlite SIGNALS [--top 100000]
         per property: how many of the top-N articles by pageviews carry it and their share of the views
         (the "head queries it would match" ranking the template table is ordered by)
@@ -544,6 +547,8 @@ CREATE TABLE lists (cls TEXT NOT NULL, year INTEGER NOT NULL, pv INTEGER NOT NUL
                     PRIMARY KEY (cls, year, pv, doc_id)) WITHOUT ROWID;
 CREATE TABLE list_classes (cls TEXT PRIMARY KEY, words TEXT NOT NULL, qid TEXT NOT NULL, dateprop TEXT NOT NULL);
 CREATE TABLE genres (word TEXT PRIMARY KEY, genre TEXT NOT NULL);
+CREATE TABLE article_values (doc_id INTEGER NOT NULL, pid INTEGER NOT NULL, v TEXT NOT NULL, unit TEXT NOT NULL,
+                             PRIMARY KEY (doc_id, pid)) WITHOUT ROWID;
 """
 
 
@@ -592,6 +597,39 @@ def load_property(db: sqlite3.Connection, pid: int, kind: str, path: str) -> tup
     return read[0], n
 
 
+ARTICLE_UNITS = {"P2048": "cm"}               # what the article's own value of a property is read as (article_facts.py)
+
+
+def load_article_values(db: sqlite3.Connection, path: str, pids: dict[str, int]) -> tuple[int, int]:
+    """PATH (title TAB property TAB value, article_facts.py extract) -> article_values: the value the Wikipedia article
+    itself states, kept beside Wikidata's in `facts`. Needs the registry ATTACHed as `reg`. A title goes to the
+    registry's lowest ext (the rule item_docs uses); an unknown title, a property not in ARTICLE_UNITS and a value that
+    is no number are dropped. Returns (lines read, rows kept)."""
+    want: dict[str, list[tuple[str, str]]] = {}
+    read = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            p = line.rstrip("\n").split("\t")
+            if len(p) != 3:
+                continue
+            read += 1
+            try:
+                float(p[2])
+            except ValueError:
+                continue
+            if p[1] in ARTICLE_UNITS and p[1] in pids:
+                want.setdefault(p[0], []).append((p[1], p[2]))
+    kept = 0
+    seen: set[str] = set()
+    for title, doc in db.execute(f"SELECT title, doc_id FROM reg.registry WHERE doc_id >> {TYPE_SHIFT} = 1 AND title IS NOT NULL ORDER BY ext"):
+        if title in want and title not in seen:
+            seen.add(title)
+            for prop, v in want[title]:
+                db.execute("INSERT OR REPLACE INTO article_values VALUES (?, ?, ?, ?)", (doc, pids[prop], v, ARTICLE_UNITS[prop]))
+                kept += 1
+    return read, kept
+
+
 def load_lists(db: sqlite3.Connection, cache: str, pv, pv_n: int) -> dict[str, int]:
     counts = {}
     for cls in LIST_CLASSES:
@@ -623,7 +661,8 @@ def load_lists(db: sqlite3.Connection, cache: str, pv, pv_n: int) -> dict[str, i
     return counts
 
 
-def cmd_build(registry: str, signals: str, out: str, release: str, cache: str, templates: str, top: int | None) -> None:
+def cmd_build(registry: str, signals: str, out: str, release: str, cache: str, templates: str, top: int | None,
+              article_values: str | None = None) -> None:
     t0 = time.time()
     rows = load_templates(templates)
     missing = [n for n in ["articles"] + [r["prop"] for r in rows] if not os.path.exists(os.path.join(cache, f"{n}.tsv"))]
@@ -657,6 +696,10 @@ def cmd_build(registry: str, signals: str, out: str, release: str, cache: str, t
         log(f"  {r['prop']:<6} {r['name']:<20} {read:>10,} read {n:>10,} kept  {time.time() - t1:5.1f}s")
     lists = load_lists(db, cache, pv, pv_n)
     log(f"lists: {lists}")
+    if article_values:
+        read, kept = load_article_values(db, article_values, pids)
+        db.commit()
+        log(f"article values: {read:,} lines read, {kept:,} kept")
     stamp(db, release, {"templates_sha256": templates_sha256(templates), "props": str(len(rows)), "rows": str(total),
                         "top": str(top or 0), "lists": json.dumps(lists, sort_keys=True), "registry_titles": str(n_titles), "items": str(n_items)})
     db.commit()
@@ -700,6 +743,7 @@ def main() -> None:
     b.add_argument("--cache", required=True)
     b.add_argument("--templates", default=TEMPLATES)
     b.add_argument("--top", type=int, default=0, help="keep only the N most-viewed subject articles (0 = all)")
+    b.add_argument("--article-values", default="", help="article_facts.py extract's file: the heights the articles themselves state")
     r = sub.add_parser("rank")
     r.add_argument("facts")
     r.add_argument("signals")
@@ -710,7 +754,7 @@ def main() -> None:
     elif a.cmd == "fetch-lists":
         cmd_fetch_lists(a.cache)
     elif a.cmd == "build":
-        cmd_build(a.registry, a.signals, a.out, a.release, a.cache, a.templates, a.top or None)
+        cmd_build(a.registry, a.signals, a.out, a.release, a.cache, a.templates, a.top or None, a.article_values or None)
     elif a.cmd == "rank":
         cmd_rank(a.facts, a.signals, a.top)
 

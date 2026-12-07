@@ -336,29 +336,32 @@ no_in = own_file("in2.tsv", ["a.com\ta.com\t1\t5\tcc,pv,sl\n", "b.com\tb.com\t2\
 print("uses inlinks", rv.own_rank_uses_inlinks(with_in), rv.own_rank_uses_inlinks(no_in))
 def sig(*flags):
     try:
-        rv.cmd_signals("r.sqlite", f"{t}/o.bin", "x", *flags); return "ran"
+        rv.cmd_signals("r.sqlite", f"{t}/o.bin", "x", *flags, "--tables", f"{t}/no-tables"); return "ran"
     except SystemExit as e:
-        return "D10" if "D10" in str(e) else "other exit"
+        return "D10" if "D10" in str(e) else ("past the guard" if "build tables" in str(e) else "other exit")
     except Exception:
         return "past the guard"
 print("signals with inlinks", sig("--own-rank", with_in), sig("--own-rank", with_in, "--allow-inlinks"), sig("--own-rank", no_in))
 
-# --from-dump: the builder's Postgres reads can come from COPY-text TSVs
-os.makedirs(f"{t}/dump", exist_ok=True)
-open(f"{t}/dump/items.tsv", "w").write("7\tsite\tCostco\tcostco.com\thttps://costco.com/\t0.5\t1.5\t200\n8\tservice\t\\N\t\\N\thttps://tv.a.com/\t0.1\t\\N\t3\n"
-                                       "9\twiki\ta\\tb\\\\c\t\\N\thttps://x/\t1\t2\t3\n")
-open(f"{t}/dump/bad.tsv", "w").write("1\t2\n")
-got = list(rv.read_dump(f"{t}/dump/items.tsv", rv.DUMP_TYPES["items"]))
+# --tables: the builder's reads of the build database come from files (build_tables.py)
+import build_tables as bt
+os.makedirs(f"{t}/tables", exist_ok=True)
+w = bt.Writer(bt.path_of(f"{t}/tables", "signals"), "test")
+w.table("items", rv.SIGNAL_SQL["items"][1], [(7, "site", "Costco", "costco.com", "https://costco.com/", 0.5, 1.5, 200.0),
+                                              (8, "service", None, None, "https://tv.a.com/", 0.1, None, 3),
+                                              (9, "wiki", "a\tb\\c\r\nd", None, "https://x/", 1.0, 2.0, 3.0)], 8)
+w.close()
+rv.TABLES = f"{t}/tables"
+got = list(rv.feed("items"))
 print("dump rows", got[0], got[1][2:5], got[1][5:])
 print("dump escapes", repr(got[2][2]))
 try:
-    list(rv.read_dump(f"{t}/dump/bad.tsv", "iii")); print("dump columns", "read")
-except SystemExit:
+    list(bt.read_rows(f"{t}/tables", "signals", "items", rv.SIGNAL_SQL["items"][1], 3)); print("dump columns", "read")
+except (Exception, SystemExit):
     print("dump columns", "refused")
-rv.SIGNAL_DUMP = f"{t}/dump"
 print("feed reads the dump", [r[0] for r in rv.feed("items")])
-rv.SIGNAL_DUMP = None
-print("dump types cover every source", sorted(rv.DUMP_TYPES) == sorted(rv.SIGNAL_SQL), all(len(rv.DUMP_TYPES[k]) > 0 for k in rv.DUMP_TYPES))
+rv.TABLES = None
+print("dump types cover every source", sorted(rv.SIGNAL_COLS) == sorted(rv.SIGNAL_SQL), all(n > 0 for n in rv.SIGNAL_COLS.values()))
 
 def signals(path, names):
     fields, arrays, off = [], [], 0
@@ -454,11 +457,11 @@ expect "unranked non-org site keeps a tenth of its article's fame (gov.br), no d
 expect "ids and keys kept True" "only the three weights change"
 expect "uses inlinks True False" "a rank file that was fused with the inlink list is recognised by its lists column"
 expect "signals with inlinks D10 past the guard past the guard" "signals refuses a rank fused with the inlink counts (G3 D10) unless --allow-inlinks; a rank without them passes the guard"
-expect "dump rows (7, 'site', 'Costco', 'costco.com', 'https://costco.com/', 0.5, 1.5, 200.0) (None, None, 'https://tv.a.com/') (0.1, None, 3.0)" "read_dump types every column (\\N is None, ints stay ints, floats floats)"
-expect "dump escapes 'a\\tb\\\\c'" "read_dump undoes COPY text escapes (tab, backslash)"
-expect "dump columns refused" "a row with the wrong number of columns refuses the dump"
-expect "feed reads the dump [7, 8, 9]" "feed returns the dump's rows when signals runs --from-dump"
-expect "dump types cover every source True True" "DUMP_TYPES names a type string for every SIGNAL_SQL statement"
+expect "dump rows (7, 'site', 'Costco', 'costco.com', 'https://costco.com/', 0.5, 1.5, 200.0) (None, None, 'https://tv.a.com/') (0.1, None, 3)" "the build tables keep every column's type (NULL is None, ints stay ints, floats floats)"
+expect "dump escapes 'a\\tb\\\\c\\r\\nd'" "the build tables keep tab, backslash, CR and newline as they are (no text-format escaping to undo)"
+expect "dump columns refused" "a read with the wrong number of columns refuses the table"
+expect "feed reads the dump [7, 8, 9]" "feed returns the build table's rows in the statement's order"
+expect "dump types cover every source True True" "SIGNAL_COLS names a width for every SIGNAL_SQL statement"
 expect "own file ok {'a.com': 1, 'b.com': 2}" "read_own_rank reads host and rank (and a \\N cc position)"
 expect "own file: bad rank refused" "a rank below 1 refuses the file"
 expect "own file: short line refused" "a short line refuses the file"
@@ -494,19 +497,16 @@ sys.path.insert(0, os.environ["API"])
 for m in ("psycopg", "tldextract", "mwparserfromhell"):
     sys.modules.setdefault(m, types.ModuleType(m))
 import search_api as s
-if os.environ.get("LK"):
-    s.lookups = lambda: types.SimpleNamespace(h={s.NAV_SITES_SQL: 1})      # a release backend that owns NAV_SITES_SQL
 sql = s.NAV_SQL + s.NAV_SITES_SQL + s.HOST_NAV_SQL + s.WIKI_EXACT_SITE_SQL
 out = s.pop_sql(sql)
 print("rank", s.SITE_RANK)
 print("unchanged" if out == sql else "rewritten")
 print("tranco kept" if "s.tranco_rank" in out and "FROM nav_sites " in out else "tranco gone")
-print("own tables", "nav_sites_own" in out, "host_nav_own" in out, "own_rank o WHERE o.host = s.domain" in out, "o.host = ws.domain) AS tranco_rank" in out)
-print("owned sql untouched", s.pop_sql(s.NAV_SITES_SQL) == s.NAV_SITES_SQL)
+print("confident", s.CONFIDENT_RANK == s.confident_rank_for(s.SITE_RANK == "own"))
 '''
-for val, extra in ((None, {}), ("tranco", {}), ("own", {"SEARCH_OWN_RANK_TSV": "/x.tsv"}), ("own", {"SEARCH_LOOKUP_BACKEND": "release", "LK": "1"}), ("own", {}), ("bogus", {})):
+for val, extra in ((None, {}), ("tranco", {}), ("own", {}), ("bogus", {})):
     env = dict(os.environ)
-    for k in ("SEARCH_SITE_RANK", "SEARCH_OWN_RANK_TSV", "SEARCH_LOOKUP_BACKEND", "LK"):
+    for k in ("SEARCH_SITE_RANK",):
         env.pop(k, None)
     if val:
         env["SEARCH_SITE_RANK"] = val
@@ -517,14 +517,10 @@ for val, extra in ((None, {}), ("tranco", {}), ("own", {"SEARCH_OWN_RANK_TSV": "
 PY
 )
 sect() { awk -v h="== $1" 'index($0, "== ") == 1 { on = ($0 == h) } on' <<<"$out" | sed 1d; }
-if sect "None []" | grep -q "^unchanged" && sect "None []" | grep -q "^rank tranco"; then ok "default is SEARCH_SITE_RANK=tranco and leaves every SQL string untouched"; else bad "default leaves the SQL untouched" "$out"; fi
-if sect "tranco []" | grep -q "^unchanged"; then ok "SEARCH_SITE_RANK=tranco leaves the SQL untouched"; else bad "tranco leaves the SQL untouched" "$out"; fi
-x=$(sect "own ['SEARCH_OWN_RANK_TSV']")
-if grep -q "own tables True True True True" <<<"$x" && grep -q "tranco gone" <<<"$x"; then ok "Postgres engine, own: reads own_rank, nav_sites_own and host_nav_own and no tranco_rank column"; else bad "own rewrites the SQL" "$x"; fi
-x=$(sect "own ['LK', 'SEARCH_LOOKUP_BACKEND']")
-if grep -q "owned sql untouched True" <<<"$x" && grep -q "own tables True" <<<"$x"; then ok "release lookups, own: SQL a lookup backend answers is left alone, Postgres-run SQL is rewritten"; else bad "lookup-owned SQL must not be rewritten" "$x"; fi
+s_none=$(sect "None []"); if grep -q "^unchanged" <<<"$s_none" && grep -q "^rank tranco" <<<"$s_none"; then ok "default is SEARCH_SITE_RANK=tranco and leaves every SQL string untouched"; else bad "default leaves the SQL untouched" "$out"; fi
+s_tr=$(sect "tranco []"); if grep -q "^unchanged" <<<"$s_tr"; then ok "SEARCH_SITE_RANK=tranco leaves the SQL untouched"; else bad "tranco leaves the SQL untouched" "$out"; fi
 x=$(sect "own []")
-if grep -q "needs SEARCH_OWN_RANK_TSV" <<<"$x"; then ok "Postgres engine with SEARCH_SITE_RANK=own and no rank file stops at start"; else bad "own without a file stops the engine" "$x"; fi
+if grep -q "^unchanged" <<<"$x" && grep -q "^rank own" <<<"$x" && grep -q "confident True" <<<"$x"; then ok "release, own: the SQL is left alone (the release carries site.own_rank in signals.bin) and the popular-rank cut follows it"; else bad "own leaves the SQL alone" "$x"; fi
 x=$(sect "bogus []")
 if grep -q "use 'tranco' or 'own'" <<<"$x"; then ok "an unknown SEARCH_SITE_RANK stops the engine at start"; else bad "unknown value refused" "$x"; fi
 fi

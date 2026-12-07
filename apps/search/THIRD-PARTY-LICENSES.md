@@ -24,7 +24,6 @@ Installed by name:
 | tokenizers | 0.23.2 | Apache-2.0 | Hugging Face (the wheel carries no licence file) |
 | tantivy (tantivy-py) | 0.26.2 | MIT | Quickwit, Inc. and contributors |
 | numpy | 2.5.3 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | 2005-2025 NumPy Developers |
-| psycopg, psycopg-binary | 3.3.6 | LGPL-3.0-only | The Psycopg Team |
 
 Pulled in by those:
 
@@ -57,7 +56,6 @@ Bundled shared libraries:
 | numpy | OpenBLAS (`libscipy_openblas64_`), `libgfortran`, `libquadmath` | OpenBLAS BSD-3-Clause; libgfortran GPL-3.0 with the GCC Runtime Library Exception; libquadmath LGPL-2.1-or-later. numpy ships all three texts (20 licence files) |
 | onnxruntime | `libonnxruntime`, `libonnxruntime_providers_shared` | MIT; `ThirdPartyNotices.txt` in the wheel names the statically linked parts (protobuf, abseil, Eigen, zlib, pybind11 and others) |
 | openvino | 17 `libopenvino*` libraries; oneTBB (`libtbb`, `libtbbbind`, `libtbbmalloc`, `libtbbmalloc_proxy`); `libhwloc` | OpenVINO Apache-2.0; oneTBB Apache-2.0; hwloc BSD-3-Clause. The wheel ships 4 licence files |
-| psycopg-binary | `libpq`; OpenSSL (`libssl`, `libcrypto`); MIT Kerberos (`libkrb5`, `libgssapi_krb5`, `libk5crypto`, `libkrb5support`, `libcom_err`); OpenLDAP (`libldap`, `liblber`); Cyrus SASL; PCRE; `libselinux`; `libcrypt`; `libkeyutils` | PostgreSQL; Apache-2.0; MIT; OpenLDAP Public License; BSD-style (Cyrus); BSD-3-Clause (PCRE); public domain (libselinux); LGPL-2.1-or-later (libxcrypt, keyutils). **The wheel ships only the LGPL-3.0 text for psycopg itself**, none for these 15 libraries |
 
 From the base image and the Dockerfile:
 
@@ -126,11 +124,10 @@ for `libav*` and `libx26*` in the built image finds 0 files.
 
 1. The licence texts. `/app/licenses/` holds Apache-2.0 and the bge-small MIT text only. Needed in addition:
    MIT, BSD-2-Clause, BSD-3-Clause, LGPL-3.0, LGPL-2.1, GPL-3.0 with the GCC exception, MPL-2.0, PSF-2.0, ISC,
-   PostgreSQL, OpenLDAP. Most are already in the wheels' `dist-info` directories inside the image; the
-   psycopg-binary libraries are the ones with nothing.
-2. `serve/api/NOTICE` names eight components. It does not name numpy, the psycopg-binary libraries or any
-   package of the rtc image.
-3. The LGPL libraries (psycopg and the ones bundled with it) are met by shipping them as separate, replaceable shared
+   PostgreSQL, OpenLDAP. Most are already in the wheels' `dist-info` directories inside the image. (psycopg and its
+   libraries left the engine image with the Postgres code; the news and importer images still carry them.)
+2. `serve/api/NOTICE` names seven components. It does not name numpy or any package of the rtc image.
+3. The LGPL library that is left in the engine image (libquadmath, with numpy) is met by shipping them as separate, replaceable shared
    libraries, which a Docker image and a pip install both do. A frozen single-file installer would not.
 
 ## Live data: airport status

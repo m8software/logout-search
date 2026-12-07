@@ -179,18 +179,14 @@ except RuntimeError as e:
 src = open(sys.argv[1]).read()
 used = sorted(set(re.findall(r"\bweb\.(\w+)(?=[,)(])", src[src.index("def _search("):])) | set(re.findall(r"\bweb_text\(\)\.(\w+)", src)))
 print("call sites", used, all(callable(getattr(b, n, None)) for n in used))
-m.lookups = lambda: None
-try:
-    b.sites("zebra", 5, 2.0); print("no lookups served")
-except RuntimeError:
-    print("no lookups refused")
 # selection
 m._web_text = None; m.lookups = lambda: lk
-for backend, site_backend in (("tantivy-release", "postgres"), ("", "tantivy-release")):
+for backend, site_backend in (("tantivy-release", "none"), ("", "tantivy-release")):
     m._web_text = None; m.SITES_BACKEND = (backend or site_backend)
     print("selected", repr(backend), repr(site_backend), m.web_text().name)
-m._web_text = None; m.SITES_BACKEND = "postgres"
-print("default", m.web_text().name)
+m._web_text = None; m.SITES_BACKEND = "none"
+w = m.web_text()
+print("default", w.name, w.sites("zebra", 5, 2.0), w.pages("zebra", 5), w.anchors("zebra", 5))
 m._web_text = None; m.SITES_BACKEND = "nonsense"
 try:
     m.web_text(); print("nonsense served")
@@ -234,10 +230,9 @@ expect "anchor popularity beats a higher bm25 True" "the popular site's single '
 expect "stopwords [] [] []" "a query of only stopwords matches nothing, in all three lists"
 expect "exact_anchor refused True" "exact_anchor raises: the release has no phrase -> sources index (never an empty answer)"
 if grep -q "^call sites \['anchors', 'exact_anchor', 'gov_pages', 'local_pages', 'pages', 'sites'\] True" <<<"$out"; then ok "every web.<method> search_api calls exists on the class (sites, pages, gov_pages, local_pages, anchors, exact_anchor)"; else bad "call sites" "$(grep '^call sites' <<<"$out")"; fi
-expect "no lookups refused" "without SEARCH_LOOKUP_BACKEND=release the backend fails loudly"
-expect "selected 'tantivy-release' 'postgres' tantivy-release" "SEARCH_WEB_BACKEND selects the backend"
+expect "selected 'tantivy-release' 'none' tantivy-release" "SEARCH_WEB_BACKEND selects the backend"
 expect "selected '' 'tantivy-release' tantivy-release" "SEARCH_SITES_BACKEND=tantivy-release selects it too"
-expect "default postgres" "the default is unchanged"
+expect "default none [] [] []" "a release with no web index serves empty web lists, never an error"
 expect "nonsense refused True" "an unknown backend name is an error naming the choices"
 expect "missing index refused" "a missing index is an error, never a quiet fall back"
 echo ""; echo "=== exact_anchor from anchor-phrases.sqlite (own licence file, release stamp) ==="
@@ -343,9 +338,11 @@ m = importlib.util.module_from_spec(spec); sys.modules["search_api"] = m; spec.l
 print(m.SITES_BACKEND)
 PY2
 }
-[[ "$(backend_of)" == "postgres" ]] && ok "no env: postgres (the default is unchanged)" || bad "no env: postgres" "$(backend_of)"
+[[ "$(backend_of SEARCH_RELEASE_DIR="$tmp/no-such-release")" == "none" ]] && ok "no env, a release without text/sites: no web lists (as it always had)" || bad "no env, no web index: none" "$(backend_of SEARCH_RELEASE_DIR="$tmp/no-such-release")"
+mkdir -p "$tmp/with-web/text/sites/sites"
+[[ "$(backend_of SEARCH_RELEASE_DIR="$tmp/with-web")" == "tantivy-release" ]] && ok "no env, a release with text/sites: tantivy-release (the default since)" || bad "no env, web index: tantivy-release" "$(backend_of SEARCH_RELEASE_DIR="$tmp/with-web")"
 [[ "$(backend_of SEARCH_WEB_BACKEND=tantivy-release)" == "tantivy-release" ]] && ok "SEARCH_WEB_BACKEND=tantivy-release selects it" || bad "SEARCH_WEB_BACKEND selects"
-[[ "$(backend_of SEARCH_SITES_BACKEND=tantivy)" == "tantivy" ]] && ok "SEARCH_SITES_BACKEND=tantivy still selects the old Tantivy backend" || bad "SEARCH_SITES_BACKEND selects"
-[[ "$(backend_of SEARCH_WEB_BACKEND=tantivy-release SEARCH_SITES_BACKEND=postgres)" == "tantivy-release" ]] && ok "SEARCH_WEB_BACKEND wins over SEARCH_SITES_BACKEND" || bad "WEB wins over SITES"
+[[ "$(backend_of SEARCH_RELEASE_DIR="$tmp/with-web" SEARCH_SITES_BACKEND=none)" == "none" ]] && ok "SEARCH_SITES_BACKEND=none selects no web lists, even beside a release that has them" || bad "SEARCH_SITES_BACKEND selects"
+[[ "$(backend_of SEARCH_WEB_BACKEND=tantivy-release SEARCH_SITES_BACKEND=none)" == "tantivy-release" ]] && ok "SEARCH_WEB_BACKEND wins over SEARCH_SITES_BACKEND" || bad "WEB wins over SITES"
 [[ "$(backend_of SEARCH_WEB_BACKEND=" Tantivy-Release ")" == "tantivy-release" ]] && ok "the name is trimmed and lowercased" || bad "name normalised"
 echo ""; echo "Total: $((PASS+FAIL))  PASS: $PASS  FAIL: $FAIL"; [[ $FAIL -eq 0 ]]

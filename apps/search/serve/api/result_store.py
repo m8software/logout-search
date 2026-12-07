@@ -47,10 +47,11 @@ NOT_RESULTS = frozenset((
 STAMP_KEYS = frozenset(("eng", "pk", "dev", "ct"))      # what built a finished answer, not what it says
 CODE_SUFFIXES = (".py", ".json", ".so")
 # Files in the engine folder that never change a search's results (the warmer, the WebRTC peer and its stand-ins,
-# dev tooling, this store): a change to them must not retire every stored row.
+# dev tooling, this store; the stores table, read only by the buy section, which is drawn after the store and never
+# stored): a change to them must not retire every stored row.
 NOT_RESULT_CODE = frozenset(("warm.py", "rtc_peer.py", "rtc_selfcheck.py", "av.py", "av_absent.py", "memstat.py",
                              "sq_candidates.py", "native_host.py", "result_store.py", "compute_cache.py", "parts.py",
-                             "stage_version.py"))
+                             "stage_version.py", "shop_stores.json"))
 
 
 def _hash_tree(h, root: str, suffixes=None, sizes_only: bool = False) -> None:
@@ -101,6 +102,9 @@ def _in_manifest(model_dir: str, release_dir: str | None) -> bool:
                 return False
             found += 1
     return found > 0
+
+
+PARTS_AT_INDEX = "CREATE INDEX IF NOT EXISTS parts_at ON parts (at)"
 
 
 def fingerprint(app_dir: str, release_dir: str | None, model_dirs=(), env=None) -> str:
@@ -198,8 +202,15 @@ class ResultStore:
         # Parts of an answer (phase 2, 2026-11-15, parts.py): one stage's output under an exact key (stage code
         # version, settings, data, inputs); h = the body's own hash, for the stages after it. Never retired by a
         # deploy: a part whose stage did not change is found again under the same key.
+        new_parts = "parts" not in self._tables
         self._ddl("CREATE TABLE IF NOT EXISTS parts (stage TEXT NOT NULL, key TEXT NOT NULL, h TEXT NOT NULL, "
                         "body BLOB NOT NULL, at REAL NOT NULL, PRIMARY KEY (stage, key)) WITHOUT ROWID")
+        # prune() finds old parts through this index. Without it the clean-up reads every part's body to reach `at`, the column after
+        # it: 10 minutes at every start of the builder on a 35 GB store (2026-12-07). Made here only with a NEW table: on a store that
+        # already holds parts, building it is that same long read, so it is made by hand under a hold (docs/operations/search-upkeep.md).
+        if new_parts:
+            self.db.execute(PARTS_AT_INDEX)
+        self._parts_at = bool(self.db.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'parts_at'").fetchone())
         # When a part was last READ (audit DB-09/B-09): in a table of its own, because the helper and relay scripts insert into `parts`
         # by position. prune() drops parts nobody has read for weeks; a part not in here counts from its write time.
         self._ddl("CREATE TABLE IF NOT EXISTS parts_used (stage TEXT NOT NULL, key TEXT NOT NULL, used REAL NOT NULL, "
@@ -209,6 +220,9 @@ class ResultStore:
         self._ddl("CREATE TABLE IF NOT EXISTS cards (release TEXT NOT NULL, subject TEXT NOT NULL, field TEXT NOT NULL, "
                         "title TEXT NOT NULL, ver TEXT NOT NULL, body BLOB NOT NULL, at REAL NOT NULL, "
                         "PRIMARY KEY (release, subject, field)) WITHOUT ROWID")
+        # The buy section's table of stores and departments: shipped as data like the lists, not carried in the engine's code.
+        # One row (k = "table"), JSON text; the newest `at` wins. The file bundled beside the engine is the fallback until one is here.
+        self._ddl("CREATE TABLE IF NOT EXISTS shop_table (k TEXT PRIMARY KEY, at REAL NOT NULL, body TEXT NOT NULL) WITHOUT ROWID")
         self._touched: set = set()
         self.stats = {"hit": 0, "miss": 0, "put": 0, "skip": 0, "curated_hit": 0, "finished_hit": 0, "prev_hit": 0}
         self.opened = time.time()
@@ -649,6 +663,68 @@ class ResultStore:
             n["newer" if old else "added"] += 1
         return n
 
+    @staticmethod
+    def check_shop(body) -> str | None:
+        """None when `body` is a store table the buy section can use, else why not."""
+        try:
+            t = json.loads(body)
+        except (TypeError, ValueError) as e:
+            return f"not JSON ({e})"
+        if not isinstance(t, dict) or len(str(body)) > 2_000_000:
+            return "not an object, or over 2 MB"
+        ids = set()
+        for part in ("stores", "others"):
+            rows = t.get(part, [])
+            if not isinstance(rows, list) or (part == "stores" and not rows) or len(rows) > 500:
+                return f"{part}: not a list, or none, or over 500"
+            for s in rows:
+                ok = (isinstance(s, dict) and isinstance(s.get("id"), str) and re.fullmatch(r"[a-z0-9]{2,30}", s["id"]) and isinstance(s.get("name"), str)
+                      and isinstance(s.get("sub"), str) and isinstance(s.get("url"), str) and s["url"].startswith("https://")
+                      and isinstance(s.get("depts"), list) and all(isinstance(d, str) for d in s["depts"]) and isinstance(s.get("on"), bool))
+                if not ok:
+                    return f"{part}: a malformed row ({str(s)[:80]})"
+                ids.add(s["id"])
+        if not isinstance(t.get("brands", []), list):
+            return "brands: not a list"
+        deps = t.get("departments", [])
+        if not isinstance(deps, list) or any(not (isinstance(d, dict) and isinstance(d.get("id"), str) and isinstance(d.get("label"), str)) for d in deps):
+            return "departments: malformed"
+        return None
+
+    def get_shop(self):
+        """(at, table dict) of the stored store table, or None when none was taken in (or it cannot be read now)."""
+        with self._rd() as ok:
+            r = self.db.execute("SELECT at, body FROM shop_table WHERE k = 'table'").fetchone() if ok else None
+        if not r:
+            return None
+        try:
+            return float(r[0]), json.loads(r[1])
+        except ValueError:
+            return None
+
+    def import_shop(self, path: str) -> dict:
+        """The store table from a file's `shop_table` table (lists parts, twin/shop-ship.sh); a newer one replaces ours."""
+        n = {"added": 0, "newer": 0, "kept": 0, "refused": 0}
+        now = time.time()
+        src = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            has = src.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shop_table'").fetchone()
+            rows = src.execute("SELECT k, at, body FROM shop_table").fetchall() if has else []
+        finally:
+            src.close()
+        for k, at, body in rows:
+            if k != "table" or not isinstance(at, float | int) or at > now + 60 or self.check_shop(body) is not None:
+                n["refused"] += 1
+                continue
+            with self.lock:
+                old = self.db.execute("SELECT at FROM shop_table WHERE k = 'table'").fetchone()
+                if old and old[0] >= at:
+                    n["kept"] += 1
+                    continue
+                self.db.execute("INSERT OR REPLACE INTO shop_table VALUES ('table', ?, ?)", (float(at), body))
+            n["newer" if old else "added"] += 1
+        return n
+
     def import_curated(self, path: str, release: str) -> dict:
         """Curated rows of this release from a file (tools/curated-build.py); a row replaces ours when newer."""
         return self._import_table(path, "curated", lambda rel, key, body, at: self._ok_curated(rel, key, body, at, release))
@@ -869,36 +945,62 @@ class ResultStore:
         with self.lock:
             self.db.execute("INSERT OR REPLACE INTO parts VALUES (?, ?, ?, ?, ?)", (stage, key, h, zlib.compress(raw, 6), time.time()))
 
-    def prune(self, keep_other_s: float = 2 * 86400, keep_parts_s: float = 30 * 86400) -> int:
+    def prune(self, keep_other_s: float = 2 * 86400, keep_parts_s: float = 30 * 86400, max_parts: int = 20000) -> int:
         """Drop rows of other fingerprints older than keep_other_s (a rollback within that time finds its rows), and parts
         nobody has read, or written, for keep_parts_s (audit DB-09: 7.2 KB a part, about 2.2 GB at 300k answers, and each
         stage edit orphans a stage's parts). A dropped part that an answer still names is a recompute, never a wrong answer.
-        keep_parts_s <= 0 keeps every part."""
+        keep_parts_s <= 0 keeps every part.
+        With the index parts_at: only parts WRITTEN before the cut are looked at, through the index (no body is read), and at most
+        max_parts are dropped a call, oldest first: the engine calls this at every start, under the lock. Without the index (a store
+        from before it, until it is made by hand): the whole table is read, as before."""
         with self.lock:
             n = self.db.execute("DELETE FROM rows WHERE fp <> ? AND at < ?", (self.fp, time.time() - keep_other_s)).rowcount
             self._flush_touched()
             if keep_parts_s > 0:
                 cut = time.time() - keep_parts_s
-                self.db.execute("DELETE FROM parts WHERE coalesce((SELECT used FROM parts_used u WHERE u.stage = parts.stage AND u.key = parts.key), at) < ?", (cut,))
-                self.db.execute("DELETE FROM parts_used WHERE used < ?", (cut,))
+                if self._parts_at:
+                    old = self.db.execute(
+                        "SELECT p.stage, p.key FROM parts p INDEXED BY parts_at WHERE p.at < ? AND coalesce((SELECT used FROM parts_used u "
+                        "WHERE u.stage = p.stage AND u.key = p.key), p.at) < ? ORDER BY p.at LIMIT ?", (cut, cut, max_parts)).fetchall()
+                    self.db.execute("BEGIN IMMEDIATE")
+                    try:
+                        self.db.executemany("DELETE FROM parts WHERE stage = ? AND key = ?", old)
+                        self.db.executemany("DELETE FROM parts_used WHERE stage = ? AND key = ?", old)
+                        self.db.execute("COMMIT")
+                    except BaseException:
+                        self.db.execute("ROLLBACK")
+                        raise
+                else:
+                    self.db.execute("DELETE FROM parts WHERE coalesce((SELECT used FROM parts_used u WHERE u.stage = parts.stage AND u.key = parts.key), at) < ?", (cut,))
+                    self.db.execute("DELETE FROM parts_used WHERE used < ?", (cut,))
         return n
 
     def prune_releases(self, keep: set, older_than_s: float = 14 * 86400) -> dict:
         """Finished and curated rows (and their confirmations) of releases NOT in `keep` that are older than older_than_s
-        (audit DB-09: a store keeps the finished rows of every old release for ever). Not called by the engine: the release
-        delta reads the old release's rows, so the owner's job calls it after the delta is done."""
-        cut = time.time() - older_than_s
-        n = {}
+        (audit DB-09: a store keeps the finished rows of every old release for ever). The engine does not call it at start:
+        the release delta reads the previous release's rows, so it is called after a delta is done, with `keep` holding
+        at least the new release and the one before it (twin/release_delta.py `prune`, installer/install.py lists_prune)."""
         with self.lock:
-            self.db.execute("BEGIN IMMEDIATE")
-            try:
-                for t in ("finished", "curated"):
-                    q = ",".join("?" * len(keep))
-                    n[t] = self.db.execute(f"DELETE FROM {t} WHERE release NOT IN ({q}) AND at < ?", (*keep, cut)).rowcount
-                self.db.execute(f"DELETE FROM finished_checked WHERE release NOT IN ({','.join('?' * len(keep))}) AND NOT EXISTS "
-                                "(SELECT 1 FROM finished f WHERE f.release = finished_checked.release AND f.key = finished_checked.key)", tuple(keep))
-                self.db.execute("COMMIT")
-            except BaseException:
-                self.db.execute("ROLLBACK")
-                raise
-        return n
+            return prune_release_rows(self.db, keep, time.time() - older_than_s)
+
+
+def prune_release_rows(db, keep, cut: float) -> dict:
+    """The delete behind ResultStore.prune_releases, on any sqlite3 connection (autocommit): rows of releases not in `keep`
+    whose `at` is before `cut`. An empty `keep` deletes nothing (a caller that lost its release ids must not empty the store).
+    One transaction: it holds the write lock for its length, readers of the other releases go on."""
+    keep = tuple(keep)
+    if not keep:
+        return {"finished": 0, "curated": 0, "finished_checked": 0}
+    q = ",".join("?" * len(keep))
+    n = {}
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        for t in ("finished", "curated"):
+            n[t] = db.execute(f"DELETE FROM {t} WHERE release NOT IN ({q}) AND at < ?", (*keep, cut)).rowcount
+        n["finished_checked"] = db.execute(f"DELETE FROM finished_checked WHERE release NOT IN ({q}) AND NOT EXISTS "
+                                           "(SELECT 1 FROM finished f WHERE f.release = finished_checked.release AND f.key = finished_checked.key)", keep).rowcount
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    return n

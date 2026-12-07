@@ -114,6 +114,13 @@ grep -q "^license: other$" "$ST/README.md" && grep -q "^license_link: LICENSE$" 
     || bad "card header/body wrong" "$(head -20 "$ST/README.md")"
 python3 -c "import json,sys; d=json.load(open('$ST/latest.json')); sys.exit(0 if d['release']=='fx-2' and d['revision']=='fx-2' and d['updates']=={'fx-1':'updates/fx-1'} else 1)" \
     && ok "latest.json: release fx-2 at tag fx-2, update from fx-1" || bad "latest.json wrong" "$(cat "$ST/latest.json")"
+python3 -c "import json,sys; d=json.load(open('$ST/latest.json')); sys.exit(0 if d.get('needs_program')=='0.4.48' else 1)" \
+    && ok "latest.json names the oldest program that reads it (needs_program)" || bad "latest.json has no needs_program" "$(cat "$ST/latest.json")"
+out=$("${HF[@]}" stage "$tmp/pub-fx-2" "$tmp/st-np" --repo a/b --sign "$tmp/a.pem" --update "$tmp/pkg-1-2" --needs-program v0.4.60 2>&1) \
+    && python3 -c "import json,sys; sys.exit(0 if json.load(open('$tmp/st-np/latest.json'))['needs_program']=='0.4.60' else 1)" \
+    && ok "stage --needs-program 0.4.60 writes it (a leading v is dropped)" || bad "--needs-program not written" "$out"
+refused "stage refuses a needs_program that is not a program version" "not a program version" \
+    "${HF[@]}" stage "$tmp/pub-fx-2" "$tmp/st-np2" --repo a/b --sign "$tmp/a.pem" --update "$tmp/pkg-1-2" --needs-program soon
 refused "stage refuses a publish folder with a missing file" "not a complete publish folder" \
     bash -c "cp -r '$tmp/pub-fx-2' '$tmp/pub-broken' && rm '$tmp/pub-broken/files/signals.bin' && ${HF[*]} stage '$tmp/pub-broken' '$tmp/st-b' --repo a/b --sign '$tmp/a.pem'"
 refused "stage refuses a package that updates to another release" "updates to 'fx-1'" \
@@ -123,7 +130,10 @@ refused "stage refuses an existing output folder" "exists" "${HF[@]}" stage "$tm
 echo ""; echo "=== 2. check ==="
 out=$("${HF[@]}" check "$ST" --pubkey "$tmp/a.pub" 2>&1) && grep -q '"ok": true' <<<"$out" && ok "check passes the staged folder" || bad "check failed" "$out"
 refused "check refuses another key" "not signed by the pinned key" "${HF[@]}" check "$ST" --pubkey "$tmp/b.pub"
-cp -r "$ST" "$tmp/st-x"; printf 'X' | dd of="$tmp/st-x/updates/fx-1/blobs/aa.zst" bs=1 seek=10 conv=notrunc 2>/dev/null
+# flip_byte FILE OFFSET: change that byte to a different value for certain (the blobs are os.urandom, so writing a fixed 'X' left the
+# file unchanged once in 256 runs and "check refuses a changed file" failed)
+flip_byte() { python3 -c 'import sys; f = open(sys.argv[1], "r+b"); f.seek(int(sys.argv[2])); b = f.read(1); f.seek(int(sys.argv[2])); f.write(bytes([b[0] ^ 0xFF]))' "$1" "$2"; }
+cp -r "$ST" "$tmp/st-x"; flip_byte "$tmp/st-x/updates/fx-1/blobs/aa.zst" 10
 refused "check refuses a changed package file" "wrong sha256" "${HF[@]}" check "$tmp/st-x" --pubkey "$tmp/a.pub"
 cp -r "$ST" "$tmp/st-y"; echo extra > "$tmp/st-y/files/stray.bin"
 refused "check refuses a file nothing lists" "nothing lists" "${HF[@]}" check "$tmp/st-y" --pubkey "$tmp/a.pub"
@@ -236,7 +246,7 @@ out=$(HF_STUB_LOG="$tmp/calls" PYTHONPATH="$tmp/stub" "${HF[@]}" upload "$ST" --
 [[ $rc -eq 0 ]] || bad "upload with the stand-in failed (rc=$rc)" "$out"
 order=$(python3 -c "import json; print(' '.join(json.loads(l)[0] for l in open('$tmp/calls')))")
 [[ "$order" == "init create_repo create_commit upload_folder create_commit create_tag" ]] && ok "create (private) -> binary rules -> upload -> latest.json -> tag, in that order" || bad "call order" "$order"
-grep -m1 '"create_commit"' "$tmp/calls" | grep -q '\[".gitattributes"\]' && ok "missing binary rules (.fieldnorm, refused by the Hub 2026-11-23) go up in .gitattributes before the files" || bad "no gitattributes commit" "$(cat "$tmp/calls")"
+grep -q '\[".gitattributes"\]' <<<"$(grep -m1 '"create_commit"' "$tmp/calls")" && ok "missing binary rules (.fieldnorm, refused by the Hub 2026-11-23) go up in .gitattributes before the files" || bad "no gitattributes commit" "$(cat "$tmp/calls")"
 python3 -c "import sys; sys.path.insert(0, '$(dirname "${HF[-1]}")'); import hf_dataset as h; print(h.gitattributes_with_binaries(''), end='')" > "$tmp/ga-full"
 grep -q '"create_repo", "test-org/logout-search", "dataset", true' "$tmp/calls" && ok "the repository is created private unless --public" || bad "not private" "$(cat "$tmp/calls")"
 grep -q '"upload_folder", \["latest.json", "latest.json.sig"\], \["files/old.bin"\]' "$tmp/calls" \
@@ -252,6 +262,15 @@ HF_STUB_GA="$tmp/ga-full" HF_STUB_TAGGED=1 HF_STUB_LOG="$tmp/calls" PYTHONPATH="
 order=$(python3 -c "import json; print(' '.join(json.loads(l)[0] for l in open('$tmp/calls')))")
 [[ "$order" == "init create_repo upload_folder create_commit delete_tag create_tag" ]] && ok "a re-upload of the same release moves its tag to the new latest.json commit" || bad "re-upload tag" "$order"
 ! grep -q "secret-token" <<<"$out" && ok "the token is never printed" || bad "token printed" "$out"
+# publish.py passes --only-remove-from: the upload may delete only paths an earlier staged release wrote
+: > "$tmp/calls"; : > "$tmp/owned-none"
+HF_STUB_LOG="$tmp/calls" PYTHONPATH="$tmp/stub" "${HF[@]}" upload "$ST" --repo test-org/logout-search --token-file "$tmp/token" --only-remove-from "$tmp/owned-none" >/dev/null 2>&1 || bad "upload with an empty removal list failed"
+grep -q '"upload_folder", \["latest.json", "latest.json.sig"\], null' "$tmp/calls" \
+    && ok "--only-remove-from with an empty file deletes nothing (files/old.bin stays: this run did not write it)" || bad "empty removal list still deleted" "$(grep upload_folder "$tmp/calls")"
+: > "$tmp/calls"; printf 'files/old.bin\nlists/manifest.json\nsome/other.bin\n' > "$tmp/owned-some"
+HF_STUB_LOG="$tmp/calls" PYTHONPATH="$tmp/stub" "${HF[@]}" upload "$ST" --repo test-org/logout-search --token-file "$tmp/token" --only-remove-from "$tmp/owned-some" >/dev/null 2>&1 || bad "upload with a removal list failed"
+grep -q '"upload_folder", \["latest.json", "latest.json.sig"\], \["files/old.bin"\]' "$tmp/calls" \
+    && ok "--only-remove-from: only listed paths go, and lists/ stays even when listed" || bad "removal list not applied" "$(grep upload_folder "$tmp/calls")"
 
 echo ""; echo "=== 6. counts and the card (numbers come from the release's files, never typed in) ==="
 mkdir -p "$tmp/rel"
@@ -333,7 +352,7 @@ grep -qx "chain \[('fx-0', 'fx-1', 'updates/fx-0'), ('fx-1', 'fx-2', 'updates/fx
 grep -qx "updates \['fx-1'\]" <<<"$out" && ok "updates (the one-step map) still holds only the hop from the previous release" || bad "updates map" "$out"
 grep -qx "old hop kept True" <<<"$out" && ok "the earlier hop's folder is in the new stage (upload keeps it: it is not stale)" || bad "old hop missing" "$out"
 out=$("${HF[@]}" check "$ST2" --pubkey "$tmp/a.pub" 2>&1) && grep -q '"ok": true' <<<"$out" && ok "check passes a stage with a chain (every hop's signature and files)" || bad "check chain" "$out"
-cp -r "$ST2" "$tmp/st-cx"; printf 'X' | dd of="$tmp/st-cx/updates/fx-0/blobs/aa.zst" bs=1 seek=10 conv=notrunc 2>/dev/null
+cp -r "$ST2" "$tmp/st-cx"; flip_byte "$tmp/st-cx/updates/fx-0/blobs/aa.zst" 10
 refused "check refuses a changed file in an EARLIER hop" "wrong sha256" "${HF[@]}" check "$tmp/st-cx" --pubkey "$tmp/a.pub"
 out=$("${HF[@]}" stage "$tmp/pub-fx-2" "$tmp/stage-c3" --repo test-org/logout-search --sign "$tmp/a.pem" --update "$tmp/pkg-1-2" --prev "$ST1" --chain-max 1 --test-key 2>&1) \
     && [[ "$(python3 -c "import json,sys; d=json.load(open(sys.argv[1]+'/latest.json')); print(len(d['chain']))" "$tmp/stage-c3")" == 1 ]] && [[ ! -e "$tmp/stage-c3/updates/fx-0" ]] \

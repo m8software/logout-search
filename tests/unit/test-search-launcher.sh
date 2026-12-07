@@ -35,7 +35,7 @@ B="$tmp/base"; R="$B/releases/fx-1"
 mkdir -p "$R/models/rerank-turbo" "$B/releases/fx-0"
 printf '{"release": "fx-1", "engine": {"reranker": {"cpu": "models/rerank-turbo"}}}' > "$R/manifest.json"
 printf '{"release": "fx-0", "engine": {}}' > "$B/releases/fx-0/manifest.json"
-: > "$R/models/rerank-turbo/tokenizer.json"; : > "$R/models/rerank-turbo/model_int8.onnx"
+: > "$R/models/rerank-turbo/tokenizer.json"; : > "$R/models/rerank-turbo/model.onnx"
 "$PY" -c "import sys; sys.path.insert(0, '$REPO_ROOT/apps/search/release'); import release_ptr; release_ptr.set_pointer('$B', 'current', 'fx-1')"
 H="$tmp/home"; mkdir -p "$H"
 run() { "$PY" "$L" "$@"; }                                      # the launcher, from source

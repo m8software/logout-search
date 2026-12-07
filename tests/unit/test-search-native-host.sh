@@ -167,7 +167,7 @@ import tempfile, types
 rd = tempfile.mkdtemp()
 with open(os.path.join(rd, "manifest.json"), "w") as f:
     json.dump({"release": "rc-x", "total_bytes": 11_400_000_000}, f)
-fake = types.ModuleType("search_api"); fake.POSTGRES = "off"
+fake = types.ModuleType("search_api")
 fake._web_text = types.SimpleNamespace(num_docs={"sites": 1200000, "pages": 3400000, "anchor_docs": 5})
 fake._wiki_text = types.SimpleNamespace(num_docs=6800000)
 def no_db(): raise AssertionError("asked Postgres")

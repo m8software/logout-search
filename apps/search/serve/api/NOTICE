@@ -38,9 +38,6 @@ Hugging Face tokenizers — Apache License, Version 2.0
 Tantivy and tantivy-py — Copyright Quickwit, Inc. and contributors — MIT License
   https://github.com/quickwit-oss/tantivy  https://github.com/quickwit-oss/tantivy-py
 
-psycopg — LGPL-3.0 (used as an unmodified, dynamically loaded library)
-  https://github.com/psycopg/psycopg
-
 Currency conversion — euro foreign exchange reference rates
   Source: European Central Bank (ECB), https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml
   The reference rates are published by the ECB for information purposes only; using them for

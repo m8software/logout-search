@@ -209,6 +209,7 @@ def write_part(store: str, out_db: str, release: str, since: float, reset: bool,
     dst.execute("CREATE TABLE curated (release TEXT NOT NULL, key TEXT NOT NULL, body BLOB NOT NULL, at REAL NOT NULL, PRIMARY KEY (release, key)) WITHOUT ROWID")
     dst.execute("CREATE TABLE finished (release TEXT NOT NULL, key TEXT NOT NULL, body BLOB NOT NULL, at REAL NOT NULL, PRIMARY KEY (release, key)) WITHOUT ROWID")
     dst.execute("CREATE TABLE dept (key TEXT PRIMARY KEY, p REAL NOT NULL, d TEXT NOT NULL, c REAL NOT NULL, at REAL NOT NULL) WITHOUT ROWID")
+    dst.execute("CREATE TABLE shop_table (k TEXT PRIMARY KEY, at REAL NOT NULL, body TEXT NOT NULL) WITHOUT ROWID")
     dst.execute("CREATE TABLE lists_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
     # The card set (cards once): the lead / picture of each card subject, once. Only the fields asked for, and only for
     # subjects a PUBLISHED answer shows (a visitor-only name's card stays home with its answer). An engine from before the
@@ -286,6 +287,26 @@ def write_part(store: str, out_db: str, release: str, since: float, reset: bool,
         new += row[4] > new_after
         until = max(until, row[4])
     n["dept"] = c
+    # The buy section's stores and departments: one row, taken from the store (where the engine took it in from the inbox),
+    # sent when it differs from what was published. An install's engine takes it in with the rest; an engine from before it ignores the table.
+    have = src.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shop_table'").fetchone()
+    row = src.execute("SELECT k, at, body FROM shop_table WHERE k = 'table'").fetchone() if have else None
+    c = 0
+    if row is not None:
+        h = hashlib.sha1(row[2].encode()).digest()
+        old = state.execute("SELECT h FROM pub WHERE tbl = 'shop' AND key = 'table'").fetchone() if state is not None else None
+        if state is None and not reset and row[1] <= lo:
+            pass                                                   # no published-content table: the write time decides, as for the answers
+        elif reset or not (old and old[0] == h):
+            if state is not None:
+                state.execute("INSERT OR REPLACE INTO pub VALUES ('shop', 'table', ?)", (h,))
+            dst.execute("INSERT INTO shop_table VALUES (?, ?, ?)", row)
+            c = 1
+            new += row[1] > new_after
+            until = max(until, row[1])
+        else:
+            same += 1
+    n["shop"] = c
     c = 0
     if card_fields:
         if state is not None:
@@ -322,7 +343,7 @@ def write_part(store: str, out_db: str, release: str, since: float, reset: bool,
             until = max(until, at)
     n["cards"] = c
     dst.executemany("INSERT INTO lists_meta VALUES (?, ?)", [("reset", "1" if reset else "0"), ("body", "plain"), ("release", release), ("rows_cards", str(c)),
-                                                              ("rows_curated", str(n["curated"])), ("rows_finished", str(n["finished"]))])   # a base is checked against them (DB-05)
+                                                              ("rows_curated", str(n["curated"])), ("rows_finished", str(n["finished"])), ("rows_shop", str(n["shop"]))])   # a base is checked against them (DB-05)
     dst.commit()
     dst.execute("VACUUM")
     dst.close()
@@ -457,12 +478,14 @@ def build(a) -> dict:
         m["version"] = stamp
         vpart = dict(pack(vraw), name="v-" + stamp, rows=vn["rows"], checked_until=time.time())
         m["verify"] = vpart
+        m[inst.NEEDS_KEY] = hf_dataset.needs_program_arg(getattr(a, "needs_program", None) or hf_dataset.NEEDS_PROGRAM)     #
         body = (json.dumps(m, indent=1, sort_keys=True) + "\n").encode()
         inst.check_lists_manifest(body)
         with open(os.path.join(a.out, "lists", "manifest.json"), "wb") as f:
             f.write(body)
+        sig = hf_dataset.sign(a.key, body)
         with open(os.path.join(a.out, "lists", "manifest.json.sig"), "wb") as f:
-            f.write(hf_dataset.sign(a.key, body))
+            f.write(sig)
         return {"published": True, "part": None, "base": False, "verify_rows": vn["rows"], "xz_bytes": vpart["xz_bytes"], "parts": len(m["parts"]),
                 "download_from_scratch": sum(p["xz_bytes"] for p in m["parts"]) + vpart["xz_bytes"]}
     part = dict(pack(raw), name=name, rows={k: n[k] for k in ("curated", "finished", "dept")})
@@ -477,12 +500,14 @@ def build(a) -> dict:
          "base": parts[0]["name"], "until": n["until"], "parts": parts, "licence": LICENCE, "notice": NOTICE}
     if vpart:
         m["verify"] = vpart
+    m[inst.NEEDS_KEY] = hf_dataset.needs_program_arg(getattr(a, "needs_program", None) or hf_dataset.NEEDS_PROGRAM)     #
     body = (json.dumps(m, indent=1, sort_keys=True) + "\n").encode()
     inst.check_lists_manifest(body)                  # what we write must be what the installer accepts
     with open(os.path.join(a.out, "lists", "manifest.json"), "wb") as f:
         f.write(body)
+    sig = hf_dataset.sign(a.key, body)               # before the file is opened: a signer that refuses leaves no empty .sig
     with open(os.path.join(a.out, "lists", "manifest.json.sig"), "wb") as f:
-        f.write(hf_dataset.sign(a.key, body))
+        f.write(sig)
     return {"published": True, "part": name, "base": base, "rows": part["rows"], "xz_bytes": xsize, "parts": len(parts),
             "download_from_scratch": sum(p["xz_bytes"] for p in parts) + (vpart["xz_bytes"] if vpart else 0), "verify_rows": vn["rows"]}
 
@@ -543,6 +568,7 @@ def main() -> int:
                    "default none). The pictures are about 6 KB a subject and every published answer still carries its own")
     b.add_argument("--refresh-embedded", action="store_true", help="also bring each published answer's own lead and picture to the card set's, for "
                    "installs from before the card set (v0.4.38 and older); after a text fix that sends every carded answer again")
+    b.add_argument("--needs-program", default=hf_dataset.NEEDS_PROGRAM, help="the oldest program that can read these lists (manifest needs_program)")
     b.add_argument("--manifest", help="the manifest now published (default: OUT/lists/manifest.json)")
     b.add_argument("--allow", help="a file of names (one a line): only their lists and answers are published (open-data "
                                    "and hand-added names; no visitor searches, no names from Amazon's suggestions)")
@@ -561,7 +587,11 @@ def main() -> int:
     pr.add_argument("--repo", required=True)
     pr.add_argument("--token-file", required=True)
     pr.add_argument("--dry-run", action="store_true")
+    pr.add_argument("--gate-checked-by-publish", action="store_true", help="set by `publish.py promote`, which checks the beta boxes first; do not pass it by hand")
     a = ap.parse_args()
+    if a.cmd == "promote" and not a.gate_checked_by_publish:
+        print("refused: promote goes through `publish.py promote lists` (it refuses unless the beta boxes' self-tests are green for that version)", file=sys.stderr)
+        return 2
     if a.cmd == "seed":
         print(json.dumps(state_seed(a.out, a.parts), sort_keys=True))
         return 0

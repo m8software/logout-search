@@ -186,6 +186,7 @@ def main() -> int:
         r["applied"] = True
         r["applied_hops"] = done
         r["answers_followed"] = followed
+        r["answers_pruned"] = inst.lists_prune(base, {r["hops"][-1]["to"], r["hops"][-1]["from"]})   # the release now installed and the one before it
     print(json.dumps(r, indent=1))
     return 3 if r["action"] == "full-install" else 0                 # "ahead" (on the beta release, stable not there yet): 0
 

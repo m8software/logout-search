@@ -8,7 +8,7 @@ followed by UTF-8 JSON (Chrome/Firefox native messaging).
     request  {"id": "r1", "q": "nbc", "results": true}   -> {"id": "r1", "body": {...}}
     request  {"id": "p1", "ping": true}                  -> {"id": "p1", "pong": true, "version": 1}
     request  {"id": "i1", "info": true}                  -> {"id": "i1", "info": {via, host_version}}
-    request  {"id": "d1", "details": true}               -> {"id": "d1", "details": {engine, ip, postgres, ...}}
+    request  {"id": "d1", "details": true}               -> {"id": "d1", "details": {engine, ip, ...}}
     request  {"id": "s1", "get_settings": true}          -> {"id": "s1", "settings": {...}}
     request  {"id": "s2", "set_settings": {...}}         -> {"id": "s2", "settings": {...}} (validated, saved)
     anything else                                        -> {"id": ..., "error": "..."}
@@ -48,13 +48,23 @@ RESULT_KEYS = ("url", "title", "content", "source", "official", "lat", "lon",   
 NEAR_RE = re.compile(r"-?\d{1,2}(\.\d{1,6})?,-?\d{1,3}(\.\d{1,6})?")     # "lat,lon", as the page sends it
 
 
+MAX_DRAIN = 1024 * 1024  # cap how much of an oversized frame we drain before closing a desynced stream
+
+
 def read_message(stream):
     raw = stream.read(4)
     if len(raw) < 4:
         return None                                   # browser closed the port
     (n,) = struct.unpack("=I", raw)
     if n > MAX_IN:
-        stream.read(n)
+        if n > MAX_DRAIN:
+            return None                               # desynced or crafted length: close without OOM
+        remaining = n
+        while remaining > 0:
+            chunk = stream.read(min(MAX_IN, remaining))
+            if not chunk:
+                return None
+            remaining -= len(chunk)
         return {"_error": "message too large"}
     try:
         return json.loads(stream.read(n).decode("utf-8"))
@@ -201,30 +211,24 @@ def settings_status() -> dict:
         pass
     try:
         lite = os.environ.get("SEARCH_NEWS_SQLITE", "") if os.environ.get("SEARCH_NEWS_BACKEND") == "sqlite" else ""
-        if not lite and os.environ.get("SEARCH_NEWS_BACKEND") != "postgres":
+        if not lite:
             # an install's peer may run without the engine's settings in its environment: the news file sits beside the
-            # settings (2026-11-18: the Postgres branch then waited its 2 s connect timeout on every settings request)
+            # settings
             guess = os.path.join(os.path.dirname(settings_path()), "news.sqlite")
             lite = guess if os.path.exists(guess) else ""
-            if not lite and not os.environ.get("SEARCH_NEWS_DB"):
-                return st                         # no news file and no news database named: no feed status to give
-        if lite:                                  # the news file (ADR-063): last_ok is Unix seconds already
-            import sqlite3
-            rows = []
-            # the user's own feeds may be polled into a second file (SEARCH_NEWS_SQLITE_EXTRA); its word wins
-            for path in filter(None, (lite, os.environ.get("SEARCH_NEWS_SQLITE_EXTRA", ""))):
-                try:
-                    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
-                    rows += c.execute("SELECT url, CAST(last_ok AS INTEGER), last_error, disabled, items_total "
-                                      "FROM feeds WHERE section = 'mine'").fetchall()
-                    c.close()
-                except sqlite3.Error:
-                    continue
-        else:                                     # BRIDGE: the Postgres news database, until no host has one
-            import psycopg
-            with psycopg.connect(dbname=os.environ.get("SEARCH_NEWS_DB", "news"), connect_timeout=2) as c:
-                rows = c.execute("SELECT url, extract(epoch FROM last_ok)::bigint, last_error, disabled, items_total "
-                                 "FROM feeds WHERE section = 'mine'").fetchall()
+            if not lite:
+                return st                         # no news file: no feed status to give
+        import sqlite3                            # the news file (ADR-063): last_ok is Unix seconds already
+        rows = []
+        # the user's own feeds may be polled into a second file (SEARCH_NEWS_SQLITE_EXTRA); its word wins
+        for path in filter(None, (lite, os.environ.get("SEARCH_NEWS_SQLITE_EXTRA", ""))):
+            try:
+                c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+                rows += c.execute("SELECT url, CAST(last_ok AS INTEGER), last_error, disabled, items_total "
+                                  "FROM feeds WHERE section = 'mine'").fetchall()
+                c.close()
+            except sqlite3.Error:
+                continue
         for url, last_ok, err, disabled, n in rows:
             st["feeds"][url] = {"ok": last_ok is not None and not disabled, "at": last_ok, "items": n,
                                 "error": ("disabled: " if disabled else "") + (err or "") if (err or disabled) else ""}
@@ -315,21 +319,11 @@ def friendly_name() -> str:
 
 
 def engine_info() -> dict:
-    """{details: true} — what the badge shows once the person asks: where the engine runs and what it holds.
-    Row counts are the planner's estimates (instant; an exact count(*) of 6.8M articles is not)."""
+    """{details: true} — what the badge shows once the person asks: where the engine runs and what it holds."""
     import search_api
     info = {"engine": friendly_name(),
             "ip": os.environ.get("LOGOUT_ENGINE_IP") or lan_ip(),
             "via": os.environ.get("LOGOUT_ENGINE_VIA") or "", "host_version": VERSION}
-    if getattr(search_api, "POSTGRES", "on") != "off":
-        with search_api._conn() as c:
-            info["postgres"] = c.execute("SHOW server_version").fetchone()[0]
-            info["database_gb"] = round(c.execute("SELECT pg_database_size(current_database())").fetchone()[0] / 1e9, 1)
-            for name, table in (("sites", "docs"), ("articles", "wiki_docs"), ("pages", "page_docs"), ("places", "places")):
-                row = c.execute("SELECT reltuples::bigint FROM pg_class WHERE oid = to_regclass(%s)", (table,)).fetchone()
-                if row and row[0] and row[0] > 0:
-                    info[name] = row[0]
-        return info
     # A SearchSilo has no database (ADR-063): the release it answers from, its size, and what its indexes hold
     # (2026-11-14, owner: the badge said "not available"; this asked Postgres and failed). Only indexes already
     # open are counted, so asking never loads one.

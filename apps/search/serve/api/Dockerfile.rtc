@@ -2,6 +2,14 @@
 # the rendezvous and ICE), no listening port. Run with host networking so the engine's LAN
 # and VPN addresses are its ICE candidates.
 ARG BASE=logout/search-api:1
+# The engine's files come from engine-files.txt, the one list, whatever the base image holds.
+FROM ${BASE} AS files
+USER root
+COPY engine-files.sh engine-files.txt /ctx/
+COPY *.py *.json *.gz *.tsv NOTICE /ctx/
+COPY licenses/ /ctx/licenses/
+RUN bash /ctx/engine-files.sh stage /ctx /out
+
 FROM ${BASE}
 USER root
 # aiortc without PyAV: its `av` wheel is FFmpeg with x264 and x265 (GPL) plus 30 more libraries,
@@ -17,6 +25,10 @@ COPY rtc_selfcheck.py /app/
 # fails the build if a data channel cannot open and carry a message without FFmpeg
 RUN python /app/rtc_selfcheck.py
 # search_api.py too: the engine answers with this branch's code whatever the base image is
-COPY search_api.py site_pages.py gov_state.py site_slots.py news_sqlite.py instant_answers.py airport_status.py almanac.py tide_model.py tides.json.gz world_places.py world_cities.tsv.gz almanac_sky.json.gz frost_normals.tsv.gz product_table.py ranker.json warmplans.json native_host.py rtc_peer.py ice_addresses.py lookups_release.py lookups_sqlite.py facts.py memstat.py sq_candidates.py warm.py result_store.py compute_cache.py parts.py stage_version.py stage_aliases.py start_trace.py warmplan.py stage_assembly.py stage_local.py stage_verdict.py stage_place.py stage_list.py stage_card.py card_text.py stage_base.py stage_parts.py /app/
+COPY --from=files /out/ /app/
+# the commit this image was built from (see Dockerfile); the engine's base is the api image of the same commit
+ARG ENGINE_COMMIT=unknown
+ENV LOGOUT_ENGINE_COMMIT=${ENGINE_COMMIT}
+LABEL cloud.logout.engine-commit=${ENGINE_COMMIT}
 USER 1000:1000
 CMD ["python", "/app/rtc_peer.py"]

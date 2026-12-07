@@ -16,8 +16,10 @@ Unchanged files are hard-linked from the old release (no copy, no extra disk); S
 place, with secure_delete ON. This script never runs VACUUM.
 """
 import argparse
+import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -91,7 +93,17 @@ def verify_signature(pubkey: str, data: bytes, sig_path: str, what: str) -> None
         raise uc.UpdateError("a public key was given but the cryptography package is missing: cannot verify the signature")
     try:
         sig = open(sig_path, "rb").read()
-        serialization.load_pem_public_key(open(pubkey, "rb").read()).verify(sig, data)
+        pem = open(pubkey, "rb").read().decode("ascii")
+        blocks = ["-----BEGIN PUBLIC KEY-----" + b.split("-----END PUBLIC KEY-----")[0] + "-----END PUBLIC KEY-----\n"
+                  for b in pem.split("-----BEGIN PUBLIC KEY-----")[1:]] or [pem]
+        err = None
+        for blk in blocks:                           # several keys while one is being replaced: any one verifying is enough
+            try:
+                serialization.load_pem_public_key(blk.encode("ascii")).verify(sig, data)
+                return
+            except Exception as e:  # noqa: BLE001
+                err = e
+        raise err
     except Exception as e:  # noqa: BLE001 - any failure is a refusal
         raise uc.UpdateError(f"{what}: signature invalid or missing ({type(e).__name__})")
 
@@ -135,40 +147,59 @@ def tombstoned_page_ids(db: sqlite3.Connection, tomb: list) -> list:
     return out
 
 
+_RELEASE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _safe_release_id(rid: str) -> str:
+    if not isinstance(rid, str) or not _RELEASE_ID_RE.match(rid) or rid in (".", ".."):
+        raise uc.UpdateError(f"invalid release id {rid!r}")
+    return rid
+
+
+def _safe_rel_path(root: str, rel: str, label: str = "path") -> str:
+    if not isinstance(rel, str) or not rel or rel.startswith("/") or "\\" in rel:
+        raise uc.UpdateError(f"invalid {label} {rel!r}: must be a clean relative path")
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        raise uc.UpdateError(f"invalid {label} {rel!r}: traversal segment rejected")
+    root_abs = os.path.abspath(root)
+    dst_abs = os.path.abspath(os.path.join(root_abs, rel))
+    if os.path.commonpath([root_abs, dst_abs]) != root_abs or dst_abs == root_abs:
+        raise uc.UpdateError(f"invalid {label} {rel!r}: escapes root")
+    return dst_abs
+
+
 def check_tombstones(stage: str, base_dir: str, tomb: list, notes: dict) -> None:
     """The one tombstone list, checked against every part of the new release."""
     if not tomb:
         return
-    reg = sqlite3.connect(f"file:{stage}/registry.sqlite?mode=ro", uri=True)
-    ids = set(tomb)
-    live = [d for d in tomb if reg.execute("SELECT 1 FROM registry WHERE doc_id = ?", (d,)).fetchone()]
-    if live:
-        raise uc.UpdateError(f"{len(live)} tombstoned doc_ids are still in the new registry (first: {live[:3]})")
-    dead = {r[0] for r in reg.execute("SELECT doc_id FROM tombstones")}
-    if not ids <= dead:
-        raise uc.UpdateError("the new registry does not list every tombstoned doc_id in its tombstones table")
-    reg.close()
+    with contextlib.closing(sqlite3.connect(f"file:{stage}/registry.sqlite?mode=ro", uri=True)) as reg:
+        ids = set(tomb)
+        live = [d for d in tomb if reg.execute("SELECT 1 FROM registry WHERE doc_id = ?", (d,)).fetchone()]
+        if live:
+            raise uc.UpdateError(f"{len(live)} tombstoned doc_ids are still in the new registry (first: {live[:3]})")
+        dead = {r[0] for r in reg.execute("SELECT doc_id FROM tombstones")}
+        if not ids <= dead:
+            raise uc.UpdateError("the new registry does not list every tombstoned doc_id in its tombstones table")
     refs = 0
     for d, _, fs in os.walk(stage):
         for f in fs:
             if not f.endswith(".sqlite") or f == "registry.sqlite":
                 continue
-            db = sqlite3.connect(f"file:{os.path.join(d, f)}?mode=ro", uri=True)
-            plain, _r, _f, _s = uc.sqlite_objects(db)
-            db.execute("CREATE TEMP TABLE _tomb (id INTEGER PRIMARY KEY)")
-            db.executemany("INSERT INTO _tomb VALUES (?)", [(i,) for i in tomb])
-            for t in plain:
-                if "doc_id" in [r[1] for r in db.execute(f"PRAGMA table_info({uc._q(t)})")]:
-                    n = db.execute(f"SELECT count(*) FROM {uc._q(t)} WHERE doc_id IN (SELECT id FROM _tomb)").fetchone()[0]
-                    if n:
-                        raise uc.UpdateError(f"{os.path.relpath(os.path.join(d, f), stage)}.{t}: {n} rows still point at a tombstoned doc_id")
-                    refs += 1
-            db.close()
+            with contextlib.closing(sqlite3.connect(f"file:{os.path.join(d, f)}?mode=ro", uri=True)) as db:
+                plain, _r, _f, _s = uc.sqlite_objects(db)
+                db.execute("CREATE TEMP TABLE _tomb (id INTEGER PRIMARY KEY)")
+                db.executemany("INSERT INTO _tomb VALUES (?)", [(i,) for i in tomb])
+                for t in plain:
+                    if "doc_id" in [r[1] for r in db.execute(f"PRAGMA table_info({uc._q(t)})")]:
+                        n = db.execute(f"SELECT count(*) FROM {uc._q(t)} WHERE doc_id IN (SELECT id FROM _tomb)").fetchone()[0]
+                        if n:
+                            raise uc.UpdateError(f"{os.path.relpath(os.path.join(d, f), stage)}.{t}: {n} rows still point at a tombstoned doc_id")
+                        refs += 1
     notes["tables_checked_for_tombstoned_doc_ids"] = refs
     # meaning search: the page_ids of tombstoned articles (from the OLD registry) are gone from every IVF folder
-    old = sqlite3.connect(f"file:{base_dir}/registry.sqlite?mode=ro", uri=True)
-    pids = tombstoned_page_ids(old, tomb)
-    old.close()
+    with contextlib.closing(sqlite3.connect(f"file:{base_dir}/registry.sqlite?mode=ro", uri=True)) as old:
+        pids = tombstoned_page_ids(old, tomb)
     for d, _, fs in os.walk(stage):
         if "ivf.json" in fs and pids:
             ids_ = np.fromfile(os.path.join(d, "ids.i32"), np.int32)
@@ -278,9 +309,10 @@ def _sqlite_op(a: tuple) -> dict:
     label = os.path.basename(p)
     tm = {}
     t = time.time()
-    _log(f"{label}: checking the installed file against the package's base content hash")
-    if uc.sqlite_content_sha256(src, label) != op["base_content_sha256"]:
-        raise uc.UpdateError(f"installed {p} is not the file this package's row diff was made against: nothing changed")
+    if not op.get("_base_known"):                      # the build's self-test passes it for a base whose content hash it already proved ( 2.3)
+        _log(f"{label}: checking the installed file against the package's base content hash")
+        if uc.sqlite_content_sha256(src, label) != op["base_content_sha256"]:
+            raise uc.UpdateError(f"installed {p} is not the file this package's row diff was made against: nothing changed")
     tm["base_hash_s"] = round(time.time() - t, 1)
     t = time.time()
     uc.copy_file(src, dst)
@@ -297,13 +329,13 @@ def _sqlite_op(a: tuple) -> dict:
     tm["content_hash_s"] = round(time.time() - t, 1)
     if quick_check:
         t = time.time()
-        qc = sqlite3.connect(dst).execute("PRAGMA quick_check").fetchone()[0]
+        with contextlib.closing(sqlite3.connect(dst)) as qdb:
+            qc = qdb.execute("PRAGMA quick_check").fetchone()[0]
         if qc != "ok":
             raise uc.UpdateError(f"{p}: quick_check says {qc!r}")
         tm["quick_check_s"] = round(time.time() - t, 1)
-    db = sqlite3.connect(dst)
-    free = db.execute("PRAGMA freelist_count").fetchone()[0]
-    db.close()
+    with contextlib.closing(sqlite3.connect(dst)) as db:
+        free = db.execute("PRAGMA freelist_count").fetchone()[0]
     size = os.path.getsize(dst)
     _log(f"{label}: done ({', '.join(f'{k} {v}' for k, v in tm.items())})")
     return {"path": p, "counts": dict(counts, freelist_pages=free, seconds=tm), "bytes": size, "sha256": uc.sha256_file(dst),
@@ -384,20 +416,31 @@ def prune_old_releases(base: str, keep: set) -> list:
 
 
 def apply(base: str, pkg: str, pubkey: str = None, insecure_no_signature: bool = False, verify_links: bool = True, quick_check: bool = True,
-          jobs: int = None) -> dict:
+          jobs: int = None, base_content_known=()) -> dict:
+    """`base_content_known`: release paths of SQLite files whose installed content hash the caller has already proved equals the package's
+    base_content_sha256 (update_pkg's self-test, which took it from a hash remembered by the file's own sha256). An install never passes it."""
     t0 = time.time()
+    base_content_known = frozenset(base_content_known)
     jobs = max(1, int(jobs or default_jobs()))
     base, pkg = os.path.abspath(base), os.path.abspath(pkg)
     lock = open(os.path.join(base, ".apply.lock"), "w", encoding="utf-8", newline="\n")
     try:
-        if os.name == "nt":      # no fcntl on Windows: every Windows data update failed to import (2026-11-23, buildbox)
-            import msvcrt
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        raise uc.UpdateError("another apply is running on this directory")
+        try:
+            if os.name == "nt":      # no fcntl on Windows: every Windows data update failed to import (2026-11-23, buildbox)
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise uc.UpdateError("another apply is running on this directory")
+        return _apply_locked(base, pkg, t0, pubkey, insecure_no_signature, verify_links, quick_check, jobs, base_content_known)
+    finally:
+        lock.close()
+
+
+def _apply_locked(base: str, pkg: str, t0: float, pubkey: str, insecure_no_signature: bool,
+                  verify_links: bool, quick_check: bool, jobs: int, base_content_known) -> dict:
     cur = current_id(base)
     if cur is None:
         raise uc.UpdateError(f"{base}/current is not a symlink to a release: adopt a release first")
@@ -421,7 +464,7 @@ def apply(base: str, pkg: str, pubkey: str = None, insecure_no_signature: bool =
     if uc.sha256_bytes(new_raw) != upd["to_manifest_sha256"]:
         raise uc.UpdateError("the package's manifest.json is not the one update.json was built for")
     new_m = json.loads(new_raw)
-    to = upd["to_release"]
+    to = _safe_release_id(upd["to_release"])
     if new_m["release"] != to:
         raise uc.UpdateError("manifest.json release differs from update.json to_release")
     pub_name = "manifest.published.json" if os.path.exists(os.path.join(cur_dir, "manifest.published.json")) else "manifest.json"
@@ -475,7 +518,18 @@ def apply(base: str, pkg: str, pubkey: str = None, insecure_no_signature: bool =
         for op in upd["files"]:
             if op["op"] not in ("link", "blob", "sqlite-rows", "ivf-merge"):
                 raise uc.UpdateError(f"{op['path']}: unknown operation {op['op']!r}: update the apply script")
-            dst = os.path.join(stage, op["path"])
+            dst = _safe_rel_path(stage, op["path"], "op.path")
+            if "from_path" in op:
+                _safe_rel_path(cur_dir, op["from_path"], "op.from_path")
+            if "blob" in op:
+                _safe_rel_path(pkg, op["blob"], "op.blob")
+            if "rows" in op:
+                _safe_rel_path(pkg, op["rows"], "op.rows")
+            if "dir" in op:
+                _safe_rel_path(stage, op["dir"], "op.dir")
+                _safe_rel_path(cur_dir, op["dir"], "op.dir")
+            if isinstance(op.get("ivf"), dict) and "payload" in op["ivf"]:
+                _safe_rel_path(pkg, op["ivf"]["payload"], "op.ivf.payload")
             if os.path.lexists(dst) and op["op"] != "ivf-merge":
                 raise uc.UpdateError(f"{op['path']}: listed twice in update.json")
             os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -490,7 +544,7 @@ def apply(base: str, pkg: str, pubkey: str = None, insecure_no_signature: bool =
         futs, inline = {}, []
         if sq and jobs > 1:
             ppool = _SqliteWorkers(min(jobs, len(sq)))
-            args = lambda op: (cur_dir, stage, tmp, pkg, op, quick_check, cache_kib)  # noqa: E731
+            args = lambda op: (cur_dir, stage, tmp, pkg, dict(op, _base_known=op["path"] in base_content_known), quick_check, cache_kib)  # noqa: E731
             for op in sq:
                 if op["role"] != "lookup":
                     futs[op["path"]] = ppool.submit(args(op))
@@ -537,7 +591,7 @@ def apply(base: str, pkg: str, pubkey: str = None, insecure_no_signature: bool =
                 stats["linked"] += 1
             for k in ("copied_instead_of_linked", "linked_bytes", "written_bytes", "blob_files"):
                 stats[k] += r[k]
-        sres = [_sqlite_op((cur_dir, stage, tmp, pkg, op, quick_check, cache_kib)) for op in inline] + [f.result() for f in futs.values()]
+        sres = [_sqlite_op((cur_dir, stage, tmp, pkg, dict(op, _base_known=op["path"] in base_content_known), quick_check, cache_kib)) for op in inline] + [f.result() for f in futs.values()]
         for r in sres:
             local[r["path"]] = {"bytes": r["bytes"], "sha256": r["sha256"], **r["entry"]}
             proved.add(r["path"])

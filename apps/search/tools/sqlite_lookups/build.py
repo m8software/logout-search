@@ -1,9 +1,9 @@
 """The lookup builder (release format v1, docs/internal/SEARCH-RELEASE-FORMAT.md) — T4.
 
-  python build.py OUT_DIR [--registry REG.sqlite] [--release-id ID] [--stage STAGE.sqlite | --own-rank own_rank.tsv] [--previous PREV_LOOKUP_DIR]
+  python build.py OUT_DIR [--registry REG.sqlite] [--release-id ID] [--stage STAGE.sqlite | --tables DIR --own-rank own_rank.tsv] [--previous PREV_LOOKUP_DIR]
 
-The single builder the release export (T5) calls for the lookup part. From the serving
-Postgres (read-only, every SELECT through guard_sql) it writes:
+The single builder the release export (T5) calls for the lookup part. From the staged rows
+(the build tables, every statement through guard_sql) it writes:
   OUT_DIR/lookup.sqlite       exact lookups + the display data the registry does not hold, keyed
                               by doc_id: names (every exact-match tier in one table), cards (one
                               record per article), accounts, entities, sites, links, youtube,
@@ -36,7 +36,8 @@ import argparse, json, os, re, shutil, sqlite3, struct, sys, time
 import towns
 import trgm
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "release"))
-import pages_store  # noqa: E402  (SEARCH_PAGES_STORE: the inner pages as files, no Postgres)
+import pages_store  # noqa: E402  (SEARCH_PAGES_STORE: the inner pages as files)
+import build_tables as bt  # noqa: E402  (the rows of the build database, as files:)
 
 FORMAT_VERSION = 1
 APP_ID = 0x6C6F7331                      # "los1": T5's application_id for every SQLite file of a release
@@ -238,7 +239,9 @@ def finish(db: sqlite3.Connection, path: str) -> None:
         print(f"  size {os.path.basename(path)} {n}\t{sz / 1e6:.1f} MB", flush=True)
 
 
-# ------------------------------------------------------------------ stage: Postgres -> SQLite
+# ------------------------------------------------------------------ stage: the build tables (release/build_tables.py) -> SQLite
+# The statements below are what tools/build-tables/export.py runs once on the build database to write stage-raw.sqlite; the stage
+# reads that file and checks each table's recorded statement against these.
 STAGE = {
     "s_wiki": ("page_id INTEGER PRIMARY KEY, title TEXT, tord INTEGER, lead TEXT",
                f"SELECT page_id, title, dense_rank() OVER (ORDER BY title), left(lead, {LEAD_CHARS}) FROM wiki_docs ORDER BY page_id"),
@@ -470,50 +473,44 @@ def stage_unsafe(st, ut1_file: str) -> dict:
     return by
 
 
-def stage(pg, path: str, own_file: str, ut1_unsafe: str = None, blocked: str = None) -> sqlite3.Connection:
-    have = {r[0] for r in pg.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")}
+def used_sql(t: str, store) -> str | None:
+    """The statement the export runs for table T: with a pages store the page_docs half is the store's, so s_pages runs none and
+    s_answer runs only the cc_pages half (STORE_SQL). The file records this one's sha256, and the stage asks for the same one."""
+    if store and t in STORE_SQL:
+        return STORE_SQL[t]
+    return STAGE[t][1]
+
+
+def stage(tables_dir: str, path: str, own_file: str, ut1_unsafe: str = None, blocked: str = None) -> sqlite3.Connection:
+    """The staging file: the rows of every STAGE statement from the build tables (TABLES_DIR/stage-raw.sqlite, written once
+    by tools/build-tables/export.sh and pinned), then the parts that come from files of their own: the pages store, the
+    own-rank file, the block list and UT1's. No database server is read."""
     for _t, (_c, sql) in STAGE.items():
         if sql:
             guard_sql(sql)
+    store = pages_store.store_dir()
+    bt.require(tables_dir, "stage", {t: used_sql(t, store) for t in STAGE if used_sql(t, store)})
     if os.path.exists(path):
         os.remove(path)
     st = sqlite3.connect(path)
     st.executescript("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -300000; PRAGMA temp_store = FILE;")
-    store = pages_store.store_dir()
-    if store:
-        have = have | {"page_docs"}                    # the store stands in for the table
+    st.execute("ATTACH DATABASE ? AS raw", (bt.path_of(tables_dir, "stage"),))
     for t, (cols, sql) in STAGE.items():
         st.execute(f"CREATE TABLE {t} ({cols})")
-        if sql is None or OPTIONAL_SOURCE.get(t, "") not in have | {""}:
+        if store and t == "s_pages":                   # SEARCH_PAGES_STORE: page_docs from files (release/pages_store.py)
+            st.executemany(f"INSERT OR IGNORE INTO {t} VALUES (?,?,?)", pages_store.rows(store, ["url", "domain", "title"]))
+            st.commit()
+            log(f"stage {t}: {st.execute(f'SELECT count(*) FROM {t}').fetchone()[0]} (pages store {store})")
             continue
-        n = len(cols.split(","))
-        ins = f"INSERT OR IGNORE INTO {t} VALUES ({','.join('?' * n)})"
-        rc = REAL_COLS.get(t, ())
-        if store and t in STORE_SQL:                   # SEARCH_PAGES_STORE: page_docs from files (release/pages_store.py)
-            sql = STORE_SQL[t]
-            if t == "s_pages":
-                st.executemany(ins, pages_store.rows(store, ["url", "domain", "title"]))
-            else:
-                st.executemany(ins, ((d,) for d, crawl in pages_store.rows(store, ["domain", "crawl"], order=False)
-                                     if (crawl or "").startswith("open:")))
-            if sql is None:
-                st.commit()
-                log(f"stage {t}: {st.execute(f'SELECT count(*) FROM {t}').fetchone()[0]} (pages store {store})")
-                continue
-        with pg.cursor(name=f"s{t}") as cur:
-            cur.itersize = 20000
-            cur.execute(sql)
-            while True:
-                b = cur.fetchmany(20000)
-                if not b:
-                    break
-                if t in ("s_top", "s_phrases"):
-                    b = [(r[0], js(r[1]), js(r[2])) for r in b]
-                if rc:
-                    b = [tuple(f32(v) if i in rc else v for i, v in enumerate(r)) for r in b]
-                st.executemany(ins, b)
+        if store and t == "s_answer":                  # the open-dump sites of the store, then cc_pages' answer sites below
+            st.executemany(f"INSERT OR IGNORE INTO {t} VALUES (?)", ((d,) for d, crawl in pages_store.rows(store, ["domain", "crawl"], order=False)
+                                                                    if (crawl or "").startswith("open:")))
+        if sql is None:
+            continue
+        st.execute(f"INSERT OR IGNORE INTO {t} SELECT * FROM raw.{t} ORDER BY rowid")
         st.commit()
         log(f"stage {t}: {st.execute(f'SELECT count(*) FROM {t}').fetchone()[0]}")
+    st.execute("DETACH DATABASE raw")
     stage_own(st, own_file)
     sm = dict(st.execute("SELECT key, value FROM s_sugmeta"))
     if sm and sm.get("own_rank_sha256") != sha256_file(own_file):
@@ -616,9 +613,10 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--registry", help="T5's registry.sqlite (else a stand-in is written)")
     ap.add_argument("--release-id", default="t4-" + time.strftime("%Y%m%d"))
-    ap.add_argument("--stage", help="reuse this staging file (skip Postgres)")
+    ap.add_argument("--stage", help="reuse this staging file")
+    ap.add_argument("--tables", help="the pinned build-tables folder (stage-raw.sqlite: release/build_tables.py): the rows the stage is made from")
     ap.add_argument("--own-rank", help="own_rank.tsv (importer/own_rank.py compute): the site rank and the navigable hosts (G3 D2); "
-                                       "needed whenever the stage is built from Postgres")
+                                       "needed whenever the stage is made (no --stage)")
     ap.add_argument("--ut1-unsafe", help="ut1-unsafe.tsv.gz: flag every site of the release that UT1 lists, instead of the "
                                          "database's Tranco-filtered site_quality rows (staging only)")
     ap.add_argument("--blocked", help="blocked.tsv (own_rank.py blocklist): removed from the stage, hosts under a blocked name too (staging only)")
@@ -645,13 +643,9 @@ def main():
         st = sqlite3.connect(a.stage)
         st.execute("PRAGMA cache_size = -300000")
     else:
-        if not a.own_rank:
-            sys.exit("staging from Postgres needs --own-rank own_rank.tsv: Tranco's nav_sites and ranks are no longer read (G3 D2) — refusing")
-        import psycopg
-        pg = psycopg.connect()
-        pg.execute("SET statement_timeout = 0")
-        st = stage(pg, stp, a.own_rank, a.ut1_unsafe, a.blocked)
-        pg.close()
+        if not a.own_rank or not a.tables:
+            sys.exit("making the stage needs --tables DIR (the build tables) and --own-rank own_rank.tsv: Tranco's nav_sites and ranks are no longer read (G3 D2) — refusing")
+        st = stage(a.tables, stp, a.own_rank, a.ut1_unsafe, a.blocked)
 
     PLACE_SRC = "s_places"
     if a.places_dir:

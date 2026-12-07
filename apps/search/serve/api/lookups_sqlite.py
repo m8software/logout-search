@@ -1,12 +1,12 @@
 """search_api's exact lookups from one read-only SQLite file (T4, ADR-063).
 
-SEARCH_LOOKUP_BACKEND=sqlite routes every lookup (places, suggestions, typo correction, cards,
-facts, accounts, nav, kinds, stocks, the tier-4 fuzzy fallbacks) here; text and vector lists
-stay where they are. The file is built by tools/sqlite_lookups/export.py; typo correction reads
-a Tantivy index of the suggestion keys built beside it.
+SqliteLookups is the base of lookups_release.ReleaseLookups, which routes every lookup (places, suggestions, typo
+correction, cards, facts, accounts, nav, kinds, stocks, the tier-4 fuzzy fallbacks) to the release's files; the
+`sqlite` backend of its own (one file beside Postgres) was removed with the database. The file is built by
+tools/sqlite_lookups/export.py.
 
-SqliteLookups.execute(SQL, params) answers a search_api SQL constant with the rows Postgres
-returns (same columns, same order rules). Postgres-only parts are reproduced:
+SqliteLookups.execute(SQL, params) answers a search_api SQL constant (the statement's key) with the rows the
+database used to return (same columns, same order rules). Postgres-only parts are reproduced:
   = ANY, @>, DISTINCT ON      IN, a word table, row_number()
   en_US text order            build-side rank columns (wiki_titles.tord, wiki_links.vord,
                               stock_tickers.tord): SQLite compares bytes
@@ -15,7 +15,6 @@ returns (same columns, same order rules). Postgres-only parts are reproduced:
   NULL order                  Postgres puts NULL first under DESC: spelled out
   pg_trgm similarity()        trigrams below (validated against Postgres, 0/40,000 mismatches)
                               over FTS5 trigram indexes of pg_trgm-padded text, prefix-filtered
-Only this module imports sqlite3/tantivy, so the Postgres default needs neither.
 """
 from __future__ import annotations
 
@@ -127,10 +126,6 @@ class Rows(list):
 OWNED = frozenset("places suggest_keys suggest_top suggest_phrases suggest_items wiki_aliases wiki_sites wiki_links "
                   "wiki_next wiki_facts host_nav nav_sites kind_docs kind_members kind_keys kind_vecs stock_tickers "
                   "stock_keys card_images site_quality".split())
-# A lookup that reaches Postgres while SQLite serves lookups is a bug, never a quiet fall back:
-# any SQL naming one of these tables must be answered here (text/vector SQL uses <@> / <=>).
-_GUARD = re.compile(r"\b(places|suggest_\w+|wiki_aliases|wiki_sites|wiki_facts|wiki_links|wiki_next|nav_sites|"
-                    r"host_nav|site_quality|kind_keys|kind_members|kind_vecs|stock_\w+|card_images)\b")
 
 
 class SqliteLookups:
@@ -578,41 +573,29 @@ def qm(xs) -> str:
 
 
 class LookupRouter:
-    """A pooled Postgres connection whose lookups go to SQLite. execute() is the only call
-    search_api makes on a connection besides SET/RESET, which go to Postgres."""
+    """The one connection search_api asks for. execute() is the only call it makes besides SET/RESET (which answer
+    nothing): every statement is answered from the release. The table list is the lookups' plus text_tables (the lists
+    the release text backends serve); `fixed` answers the few server-state statements (search_text columns, snapshot
+    id). A statement with no port answers no rows after missing(sql) records it (an optional list the release cannot
+    answer yet is empty, never a failed search: rc3 acceptance, YT_SEARCH_SQL turned 143 channel queries into HTTP 503);
+    it raises NoPort when missing is not given."""
 
-    def __init__(self, pg, lookups: SqliteLookups, tables_sql: str, text_tables: frozenset = frozenset(),
+    def __init__(self, lookups: SqliteLookups, tables_sql: str, text_tables: frozenset = frozenset(),
                  fixed: dict | None = None, missing=None):
-        """pg=None: no Postgres at all (SEARCH_POSTGRES=off). The table list is then the lookups'
-        plus text_tables (the lists the release text backends serve); `fixed` answers the few
-        server-state statements (search_text columns, snapshot id); SET/RESET do nothing; any other
-        statement without a port answers no rows after missing(sql) records it (raises NoPort when
-        missing is not given)."""
-        self.pg, self.lk, self.tables_sql = pg, lookups, tables_sql
+        self.lk, self.tables_sql = lookups, tables_sql
         self.text_tables, self.fixed, self.missing = text_tables, fixed or {}, missing
 
     def execute(self, sql, params=None):
         if sql == self.tables_sql:
-            pg = frozenset(r[0] for r in self.pg.execute(sql)) if self.pg is not None else self.text_tables
-            return Rows([(t,) for t in sorted(self.lk.present(pg))])
-        if self.pg is None:
-            if sql in self.fixed:
-                return Rows(self.fixed[sql])
-            if sql.lstrip().upper().startswith(("SET ", "RESET")):
-                return Rows([])
-            try:
-                return self.lk.execute(sql, params)
-            except NoPort:
-                if self.missing is None:
-                    raise
-                # an optional list the release cannot answer yet is empty, never a failed search
-                # (rc3 acceptance: YT_SEARCH_SQL turned 143 channel queries into HTTP 503); missing()
-                # logs it once and records it in NO_POSTGRES_MISSES
-                self.missing(sql)
-                return Rows([])
+            return Rows([(t,) for t in sorted(self.lk.present(self.text_tables))])
+        if sql in self.fixed:
+            return Rows(self.fixed[sql])
+        if sql.lstrip().upper().startswith(("SET ", "RESET")):
+            return Rows([])
         try:
             return self.lk.execute(sql, params)
         except NoPort:
-            if _GUARD.search(sql) and "<@>" not in sql and "<=>" not in sql:
+            if self.missing is None:
                 raise
-        return self.pg.execute(sql, params) if params is not None else self.pg.execute(sql)
+            self.missing(sql)             # logs it once and records it in NO_POSTGRES_MISSES
+            return Rows([])

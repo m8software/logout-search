@@ -5,12 +5,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev &
 COPY ivf_kern.c /src/
 RUN gcc -O3 -Wall -Wextra -Werror -shared -fPIC -o /src/libivf_kern.so /src/ivf_kern.c
 
+# The engine's files come from engine-files.txt, the one list: this stage copies what it names, the last stage
+# takes the result. Globs, not "COPY .", so the model folders in this context are not copied here.
+FROM python:3.12-slim AS files
+COPY engine-files.sh engine-files.txt /ctx/
+COPY *.py *.json *.gz *.tsv NOTICE /ctx/
+COPY licenses/ /ctx/licenses/
+RUN bash /ctx/engine-files.sh stage /ctx /out
+
 FROM python:3.12-slim
 WORKDIR /app
 # Privacy: onnxruntime telemetry off before the library loads (it otherwise builds a
 # device id at import, 2026-09-24); disable_telemetry_events() in search_api.py too.
 ENV ORT_DISABLE_TELEMETRY=1
-RUN pip install --no-cache-dir "psycopg[binary]==3.3.6" "onnxruntime==1.30.0" "tokenizers==0.23.2" "numpy==2.5.3"
+RUN pip install --no-cache-dir "onnxruntime==1.30.0" "tokenizers==0.23.2" "numpy==2.5.3"
 # The query side of the semantic tier: the same model tools/embed.py used for the documents
 # (BAAI/bge-small-en-v1.5, MIT), as ONNX, baked in so search-api never downloads at run time.
 ADD https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/onnx/model.onnx /models/bge-small-en-v1.5/model.onnx
@@ -59,9 +67,14 @@ RUN pip install --no-cache-dir "tantivy==0.26.2"
 RUN chmod -R a+rX /models
 # one malloc arena pair, not one per thread: anonymous memory after 3,060 queries 2.67 -> 2.12 GB (rc3, testbox 2026-10-05)
 ENV MALLOC_ARENA_MAX=2
-COPY search_api.py site_pages.py lookups_sqlite.py lookups_release.py kinds_release.py tv_open.py release_root.py sem_ivf.py gov_state.py state_anchor.py result_store.py compute_cache.py provenance.py parts.py stage_version.py stage_aliases.py start_trace.py warmplan.py stage_assembly.py stage_local.py stage_verdict.py stage_place.py stage_list.py stage_card.py card_text.py stage_base.py stage_parts.py site_slots.py facts.py news_sqlite.py instant_answers.py airport_status.py almanac.py tide_model.py tides.json.gz world_places.py world_cities.tsv.gz almanac_sky.json.gz frost_normals.tsv.gz product_table.py ranker.json warmplans.json shop_stores.json warm.py native_host.py NOTICE ./
-COPY licenses/ /app/licenses/
+COPY --from=files /out/ ./
 COPY --from=kern /src/libivf_kern.so /app/libivf_kern.so
+# The commit this image was built from (infra/search-indexhost/engine-deploy.sh passes it; "unknown" for a hand build). An env var and a
+# label, not a file in /app: the results fingerprint hashes the code files, and LOGOUT_* is not a SEARCH_* setting, so the stamp never
+# retires a stored answer. /storez shows it; last, so the layers above stay cached from one commit to the next.
+ARG ENGINE_COMMIT=unknown
+ENV LOGOUT_ENGINE_COMMIT=${ENGINE_COMMIT}
+LABEL cloud.logout.engine-commit=${ENGINE_COMMIT}
 USER 1000:1000
 EXPOSE 8090
 CMD ["python", "/app/search_api.py"]

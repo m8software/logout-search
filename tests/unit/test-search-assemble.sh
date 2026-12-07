@@ -75,25 +75,27 @@ print("published manifest is the release's", open(pub + "/manifest.json", "rb").
 t = pm["transport"]["files"]
 print("transport", "model.onnx stored as is:", "models/nomic-embed-text-v1.5/model.onnx" not in t, "something zstd:", any(x["encoding"] == "zstd" for x in t.values()))
 rr = "models/rerank-turbo"
-print("reranker files in the release", all(os.path.isfile(os.path.join(rel, rr, n)) for n in ("model_int8.onnx", "tokenizer.json")))
+print("reranker files in the release", all(os.path.isfile(os.path.join(rel, rr, n)) for n in ("model.onnx", "tokenizer.json")))
+print("int8 reranker left out", not os.path.exists(os.path.join(rel, rr, "model_int8.onnx")) and not any(p.endswith("model_int8.onnx") for p in paths))
 print("reranker manifest stanza", m["engine"].get("reranker"))
 print("reranker files hashed", all(f["sha256"] and f["bytes"] > 0 for f in m["files"] if f["path"].startswith(rr + "/")), len([p for p in paths if p.startswith(rr + "/")]))
-print("reranker licence", next((k for k, v in lic.items() if rr + "/model_int8.onnx" in v), "")[:10])
+print("reranker licence", next((k for k, v in lic.items() if rr + "/model.onnx" in v), "")[:10])
 print("notice modification", "modified version of jinaai/jina-reranker-v1-turbo-en" in notice)
 print("notice credits Stack Exchange", "Stack Exchange, CC BY-SA 2.5/3.0/4.0" in notice, "archive.org/details/stackexchange" in notice)
-print("reranker stored as is", rr + "/model_int8.onnx" not in t)
+print("reranker stored as is", rr + "/model.onnx" not in t)
 print("published files exist", all(os.path.exists(os.path.join(pub, "files", p + ({"xz": ".xz", "zstd": ".zst"}[t[p]["encoding"]] if p in t else ""))) for p in paths))
 PYEOF
 )
 chk() { if grep -qxF -- "$1" <<<"$out"; then ok "$2"; else bad "$2" "want: $1" "got:  $(head -c 1500 <<<"$out")"; fi; }
 chk "layout []" "the folder has the layout the engine reads (SQLite files, signals, text/*, vectors/ivf, models/nomic, LICENSES)"
-chk "reranker files in the release True" "the release holds models/rerank-turbo/{model_int8.onnx,tokenizer.json} (the real file names)"
+chk "reranker files in the release True" "the release holds models/rerank-turbo/{model.onnx,tokenizer.json} (the real file names)"
+chk "int8 reranker left out True" "a leftover model_int8.onnx in --rerank-dir is not shipped (one fp32 model)"
 chk "reranker manifest stanza {'cpu': 'models/rerank-turbo'}" "manifest.engine.reranker names the folder the installer points SEARCH_CE_DIR at"
 chk "reranker files hashed True 2" "the reranker files are listed with size and sha256"
 chk "reranker licence Apache-2.0" "the reranker carries an Apache-2.0 licence tag"
 chk "notice modification True" "NOTICE states the reranker is a modified version of the Apache-2.0 base model"
 chk "notice credits Stack Exchange True True" "NOTICE carries the Stack Exchange line the licence decision requires (CC BY-SA 2.5/3.0/4.0, official item)"
-chk "reranker stored as is True" "the incompressible int8 reranker is stored as is by --publish"
+chk "reranker stored as is True" "the incompressible fp32 reranker is stored as is by --publish"
 chk "release fx-1 from None format 1" "manifest: release id, from_release null (a full release), format 1"
 chk "sorted and unique True" "manifest file list is sorted and has no duplicates"
 chk "no lock files True" "no Tantivy lock file is listed or shipped"
@@ -138,7 +140,7 @@ a, b = os.stat(parts + "/ivf/codes.u8"), os.stat(rel + "/vectors/ivf/codes.u8")
 print("ivf linked", a.st_ino == b.st_ino)
 a, b = os.stat(parts + "/wiki/meta.json"), os.stat(rel + "/text/wiki/meta.json")
 print("tantivy linked", a.st_ino == b.st_ino)
-a, b = os.stat(parts + "/rerank/model_int8.onnx"), os.stat(rel + "/models/rerank-turbo/model_int8.onnx")
+a, b = os.stat(parts + "/rerank/model.onnx"), os.stat(rel + "/models/rerank-turbo/model.onnx")
 print("rerank linked", a.st_ino == b.st_ino)
 PYEOF
 )
@@ -263,12 +265,12 @@ refused "the reranker is required: a build with neither --rerank-dir nor --no-re
     "${ASM[@]}" build --release-id fx-1 --out "$tmp/x15" "${NR[@]}"
 nothing "$tmp/x15" "$tmp/x15p" && ok "...and nothing is left at --out" || bad "partial output left at x15"
 refused "--rerank-dir together with --no-reranker is refused" "pick one" "${ASM[@]}" build --release-id fx-1 --out "$tmp/x16" --no-reranker "${W[@]}"
-mkdir "$tmp/norr"; echo x > "$tmp/norr/model_int8.onnx"
+mkdir "$tmp/norr"; echo x > "$tmp/norr/model.onnx"
 mapfile -t X < <(repl rerank-dir "$tmp/norr")
 refused "a reranker folder without tokenizer.json is refused" "tokenizer.json is missing" "${ASM[@]}" build --release-id fx-1 --out "$tmp/x17" "${X[@]}"
-mkdir "$tmp/norr2"; echo x > "$tmp/norr2/tokenizer.json"
+mkdir "$tmp/norr2"; echo x > "$tmp/norr2/tokenizer.json"; echo x > "$tmp/norr2/model_int8.onnx"   # an int8-only folder is no reranker folder
 mapfile -t X < <(repl rerank-dir "$tmp/norr2")
-refused "a reranker folder without a model file is refused" "model_int8.onnx (or model.onnx) is missing" "${ASM[@]}" build --release-id fx-1 --out "$tmp/x18" "${X[@]}"
+refused "a reranker folder with only the old model_int8.onnx is refused (the release ships fp32 model.onnx)" "model.onnx (the fp32 model) is missing" "${ASM[@]}" build --release-id fx-1 --out "$tmp/x18" "${X[@]}"
 refused "an --out that already holds files is refused (two releases are never mixed)" "not empty" "${ASM[@]}" build --release-id fx-1 --out "$REL1" "${W[@]}"
 refused "a release id with a slash is refused" "no slashes" "${ASM[@]}" build --release-id ../fx --out "$tmp/x14" "${W[@]}"
 refused "a file with no licence tag is refused" "no licence tag for surprise.bin" "$PY" -c "
@@ -296,10 +298,31 @@ out=$("${ASM[@]}" verify "$tmp/relrc" 2>&1); [[ $? -ne 0 ]] && grep -q "declares
 import json, sys
 p = sys.argv[1] + "/manifest.json"; m = json.load(open(p))
 m["files"].append({"path": "models/rerank-turbo/tokenizer.json", "bytes": 0, "sha256": "", "licence": "x"})   # back, so only the model file is the problem
-m["files"] = [f for f in m["files"] if f["path"] != "models/rerank-turbo/model_int8.onnx"]
+m["files"] = [f for f in m["files"] if f["path"] != "models/rerank-turbo/model.onnx"]
 json.dump(m, open(p, "w"))
 PYEOF
-out=$("${ASM[@]}" verify "$tmp/relrc" 2>&1); [[ $? -ne 0 ]] && grep -q "lists no model file" <<<"$out" && ok "release_check refuses a manifest that declares the reranker but lists no model file" || bad "declared reranker without a model file accepted" "$out"
+out=$("${ASM[@]}" verify "$tmp/relrc" 2>&1); [[ $? -ne 0 ]] && grep -q "lists no model file" <<<"$out" && grep -q "lists no model.onnx" <<<"$out" && ok "release_check refuses a manifest that declares the reranker but lists no model file" || bad "declared reranker without a model file accepted" "$out"
+"$PY" - "$tmp/relrc" <<'PYEOF'
+import json, sys
+p = sys.argv[1] + "/manifest.json"; m = json.load(open(p))
+m["files"].append({"path": "models/rerank-turbo/model.onnx", "bytes": 0, "sha256": "", "licence": "x"})                  # back
+m["files"].append({"path": "models/rerank-turbo/model_int8.onnx", "bytes": 0, "sha256": "", "licence": "x"})             # the old file, listed
+json.dump(m, open(p, "w"))
+PYEOF
+out=$("${ASM[@]}" verify "$tmp/relrc" 2>&1); [[ $? -ne 0 ]] && grep -q "still ships the int8 reranker" <<<"$out" && ok "release_check refuses a release that still lists model_int8.onnx" || bad "a release listing the int8 reranker was accepted" "$out"
+# a client applies a chain of releases, the old ones hold only model_int8.onnx: check_release (what clients call) must still accept that shape
+out=$("$PY" - "$REL" <<'PYEOF'
+import json, os, sys, tempfile
+sys.path.insert(0, sys.argv[1]); import release_check as rc
+d = tempfile.mkdtemp()
+m = {"release": "old-1", "format": 1, "engine": {"reranker": {"cpu": "models/rerank-turbo"}},
+     "files": [{"path": "models/rerank-turbo/tokenizer.json", "bytes": 0, "sha256": ""}, {"path": "models/rerank-turbo/model_int8.onnx", "bytes": 0, "sha256": ""}]}
+open(os.path.join(d, "manifest.json"), "w").write(json.dumps(m))
+rr = lambda errs: [e for e in errs if "model" in e and "reranker" in e]
+print("client", rr(rc.check_release(d)), "build", len(rr(rc.check_release(d, fp32_reranker=True))))
+PYEOF
+)
+[[ "$out" == "client [] build 2" ]] && ok "an old release with only model_int8.onnx still passes the client's check, and fails assemble's own (a chain update walks old releases)" || bad "client check changed for old releases" "$out"
 "$PY" - "$tmp/relrc" <<'PYEOF'
 import json, sys
 p = sys.argv[1] + "/manifest.json"; m = json.load(open(p))

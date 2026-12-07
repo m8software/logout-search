@@ -214,7 +214,10 @@ class TurnWS(FakeWS):                          # the rendezvous' reply to {"t": 
     async def send(self, raw):
         m = json.loads(raw); self.sent.append(m)
         if m.get("t") == "turn":
-            fut = rp._turn_waiters.pop(self, None)
+            q = rp._turn_waiters.get(self)
+            fut = q.popleft() if q else None
+            if q is not None and not q:
+                rp._turn_waiters.pop(self, None)
             if fut and not fut.done(): fut.set_result([])
 def page_accepts(pair_secret, ans):
     """The page's rule (app.js connectEngine/answerProven): with a pairing for this engine the answer must be

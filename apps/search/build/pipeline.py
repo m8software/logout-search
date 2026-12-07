@@ -151,6 +151,10 @@ def load_pipeline(path: str, overrides: dict | None = None) -> dict:
         if k not in p["params"]:
             raise PipelineError(f"--set {k}: no such param (params: {', '.join(sorted(p['params'])) or 'none'})")
         p["params"][k] = v
+    for _ in range(4):          # a param may name another ({param.inputs_root}/pics): one root per machine, set once
+        for k, v in list(p["params"].items()):
+            if isinstance(v, str) and "{param." in v:
+                p["params"][k] = re.sub(r"\{param\.([A-Za-z0-9_]+)\}", lambda m: str(p["params"].get(m.group(1), m.group(0))), v)
     stages = p.get("stages") or {}
     if not stages:
         raise PipelineError("the pipeline has no [stages.*]")
@@ -664,7 +668,25 @@ def cmd_plan(p: dict, w: Work, args) -> int:
     return 0
 
 
+def verify_inputs(p: dict) -> None:
+    """[pipeline] verify_inputs = [[ROOT, LOCK], ...]: every pinned input tree is checked against its lock (pin_inputs.py verify)
+    before any stage reads it. A changed, missing or extra file stops the run; params[inputs_verify] = "fast" compares size and
+    mtime instead of sha256 (a half-copied tree, never the proof for a release)."""
+    fast = str(p["params"].get("inputs_verify", "full")) == "fast"
+    for root, lock in p["pipeline"].get("verify_inputs", []):
+        root, lock = (re.sub(r"\{param\.([A-Za-z0-9_]+)\}", lambda m: str(p["params"].get(m.group(1), "")), x) for x in (root, lock))
+        cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pin_inputs.py"), "verify", root, "--lock", lock] + (["--fast"] if fast else [])
+        log(f"verify inputs: {root} against {lock}" + (" (fast)" if fast else ""))
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode:
+            raise PipelineError(f"the pinned inputs under {root} differ from {lock} (pin_inputs.py exit {r.returncode}):\n" + "\n".join((r.stdout + r.stderr).strip().splitlines()[-12:]))
+
+
 def cmd_run(p: dict, w: Work, args) -> int:
+    empty = [k for k in p["pipeline"].get("required_params", []) if not str(p["params"].get(k, "")).strip()]
+    if empty:        # the ids of the release being built are given to the build command, never kept in the file
+        raise PipelineError("run: give " + " ".join(f"--set {k}=VALUE" for k in empty) + " (the pipeline file's required_params)")
+    verify_inputs(p)
     order = topo(p, args.to)
     sel = [n for n in order if not args.only or n in args.only]
     if args.only:

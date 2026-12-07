@@ -141,9 +141,9 @@ def raises_news_error(fn):
     except news_sqlite.NewsError:
         return True
     return False
-check("a statement the file lacks raises NewsError (a psycopg.Error)",
+check("a statement the file lacks raises NewsError (a DbError)",
       lambda: raises_news_error(lambda: news_sqlite.NewsSqlite(os.environ["SEARCH_NEWS_SQLITE"]).execute("SELECT 1 FROM items"))
-      and issubclass(news_sqlite.NewsError, pg.Error))
+      and issubclass(news_sqlite.NewsError, news_sqlite.DbError))
 
 print("=== currency: the ECB rates fx.py stores, read by search_api for the answer box ===")
 import fx

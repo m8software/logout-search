@@ -2,7 +2,7 @@
 """Release format v1 — the parts T5 owns (docs/internal/SEARCH-RELEASE-FORMAT.md).
 
     release_v1.py registry  OUT.sqlite RELEASE_ID [--previous PREV.sqlite] [--from-stage STAGE.sqlite | --own-rank own_rank.tsv] [--places-dir PLACES_RELEASE_DIR | --places-tsv osm.tsv.zst,overture.tsv.zst]
-    release_v1.py signals   REGISTRY.sqlite OUT.bin RELEASE_ID --own-rank own_rank.tsv [--no-pageviews] [--allow-inlinks] [--from-dump DIR]
+    release_v1.py signals   REGISTRY.sqlite OUT.bin RELEASE_ID --own-rank own_rank.tsv --tables DIR [--no-pageviews] [--allow-inlinks]
     release_v1.py pictures  REGISTRY.sqlite OUT.sqlite RELEASE_ID
     release_v1.py pictures-from CARD.sqlite REGISTRY.sqlite OUT.sqlite RELEASE_ID   (card_images.py's working file; no Postgres)
     release_v1.py stamp     FILE.sqlite ROLE RELEASE_ID       (application_id, user_version, meta)
@@ -17,10 +17,10 @@
     release_v1.py tvmonth   INDEX STOPFILE                    (apply month_changes to a copy of text/wiki)
     release_v1.py check     REL [PUBKEY.pem] [--tranco-free]  (the engine-side refusal checks, reference; --tranco-free = the G3 D2 publish gate)
     release_v1.py wikiinput REGISTRY                          (COPY lines for `tantivy-structure build`, registry doc_ids)
-    release_v1.py web-input REGISTRY OUT_DIR RELEASE_ID [GOV-STATES.json]  (sites|pages|anchors .rows.tsv.zst: the web indexes'
+    release_v1.py web-input REGISTRY OUT_DIR RELEASE_ID [GOV-STATES.json] --tables DIR  (sites|pages|anchors .rows.tsv.zst: the web indexes'
                                                               build input; with the release's gov-states.json a government page's
                                                               words carry its state)
-    release_v1.py anchor-phrases REGISTRY OUT.sqlite RELEASE_ID   (anchor-phrases.sqlite: phrase -> site doc_id, exact_anchor)
+    release_v1.py anchor-phrases REGISTRY OUT.sqlite RELEASE_ID --tables DIR   (anchor-phrases.sqlite: phrase -> site doc_id, exact_anchor)
     release_v1.py kinds REGISTRY OUT.sqlite RELEASE_ID DUMP.sql.gz [--vecs F] [--embed MODEL_DIR]   (kinds.sqlite: the open kinds tier, D2)
 
 registry.sqlite — ONE doc_id space for everything lookup.sqlite and the text indexes point at.
@@ -51,6 +51,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from own_rank import ORG_BOX, official_key  # noqa: E402  (stdlib only: which official urls stand for their domain)
 import export as ex  # noqa: E402  (guards, report, DSNs: one implementation)
 import registry_idents as ri  # noqa: E402  (the ident rules, shared with the lookup builder)
+import build_tables as bt  # noqa: E402  (the rows of the build database, as files:)
 import docs_policy  # noqa: E402  (importer/: which homepage captures a release may use, G3 D4c)
 import kinds_build  # noqa: E402  (kinds.sqlite: the open kinds tier, its builder and its guard)
 
@@ -141,38 +142,31 @@ def own_rank_uses_inlinks(path: str) -> bool:
         return any("in" in line.rstrip("\n").split("\t")[-1].split(",") for line in f)
 
 
-# `signals --from-dump DIR`: every row the builder reads from Postgres can instead come from a TSV (COPY text format) per
-# SIGNAL_SQL key, written once by a guarded export. The build then needs no Postgres (the profiled build database
-# lives on one box; a copy of the previous registry and these files are enough anywhere).
-DUMP_TYPES = {"wiki_pop": "iii", "wiki_sites": "isss", "serve_sites": "si", "host_nav": "s", "accounts": "si",
-              "youtube": "sii", "stocks": "si", "items": "issssfff"}
-SIGNAL_DUMP = None
+# The rows signals, web-input and anchor-phrases read besides the registry come from files, not from a database server:
+# build_tables.py (the files, written by tools/build-tables/export.sh and pinned like every other input).
+TABLES = None
 
 
-def read_dump(path: str, types: str):
-    """Rows of a COPY-text TSV as tuples typed by `types` (i int, f float, s str); \\N is None."""
-    def cell(x, t):
-        if x == "\\N":
-            return None
-        if t == "i":
-            return int(x)
-        if t == "f":
-            return float(x)
-        return x.replace("\\t", "\t").replace("\\n", "\n").replace("\\\\", "\\")
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            p = line.rstrip("\n").split("\t")
-            if len(p) != len(types):
-                sys.exit(f"{path}: a row has {len(p)} columns, {len(types)} expected - refusing")
-            yield tuple(cell(x, t) for x, t in zip(p, types))
+def table_rows(kind: str, table: str, sql: str, ncols: int):
+    """The rows of one exported statement (build_tables.read_rows); the folder is --tables DIR of the command."""
+    if not TABLES:
+        sys.exit("the build tables folder is not given: pass --tables DIR (the pinned build-tables/ folder) — refusing")
+    return bt.read_rows(TABLES, kind, table, sql, ncols)
 
 
-def feed(name: str, dsn: str = None, sql: str = None):
-    """The rows of SIGNAL_SQL[name]: from the dump when signals runs --from-dump, else from Postgres."""
-    if SIGNAL_DUMP:
-        return read_dump(os.path.join(SIGNAL_DUMP, name + ".tsv"), DUMP_TYPES[name])
-    db, q = SIGNAL_SQL[name]
-    return stream(dsn or _dsn(db), sql or q)
+def require_tables(kind: str, statements: dict) -> None:
+    """Refuse, before anything is written, when the tables folder is missing or was exported under other statements."""
+    if not TABLES:
+        sys.exit("the build tables folder is not given: pass --tables DIR (the pinned build-tables/ folder) — refusing")
+    bt.require(TABLES, kind, statements)
+
+
+SIGNAL_COLS = {"wiki_pop": 3, "wiki_sites": 4, "serve_sites": 2, "host_nav": 1, "accounts": 2, "youtube": 3, "stocks": 2, "items": 8}
+
+
+def feed(name: str):
+    """The rows of SIGNAL_SQL[name], from the build tables."""
+    return table_rows("signals", name, SIGNAL_SQL[name][1], SIGNAL_COLS[name])
 
 
 def own_rows(own: dict):
@@ -776,20 +770,20 @@ def cmd_signals(registry: str, out: str, release: str, *flags) -> None:
     t0 = time.time()
     if "--own-rank" not in flags or flags.index("--own-rank") + 1 >= len(flags):
         sys.exit("signals needs --own-rank own_rank.tsv (importer/own_rank.py): the site rank is our own, not Tranco's (G3 D2)")
-    global SIGNAL_DUMP
-    if "--from-dump" in flags:
-        SIGNAL_DUMP = flags[flags.index("--from-dump") + 1]
     own_file = flags[flags.index("--own-rank") + 1]
     own = read_own_rank(own_file)
     if own_rank_uses_inlinks(own_file) and "--allow-inlinks" not in flags:
         sys.exit(f"{own_file}: the rank was fused with the inlink counts (site_inlinks, a build-only table): shipping a rank "
                  "derived from it needs the owner's OK (G3 D10). Rebuild it with own_rank.py compute --no-inlinks, "
                  "or pass --allow-inlinks once the owner has said yes — refusing")
-    if not SIGNAL_DUMP:          # a dump was written by a guarded export of the same statements
-        ex.check_source()
-        ex.check_history(ex.PG_SEARCH_DSN, ["wiki_pop"])
+    global TABLES
+    if "--tables" not in flags or flags.index("--tables") + 1 >= len(flags):
+        sys.exit("signals needs --tables DIR: the pinned build-tables folder (tools/build-tables/export.sh writes it once) — refusing")
+    TABLES = flags[flags.index("--tables") + 1]
+    # the source guards (release-profiled, no page text, no history) ran when the tables were exported (tools/build-tables/export.py)
     for name, (_db, q) in SIGNAL_SQL.items():
         ex.check_sql_one(q, allow_tables=("wiki_pop",) if name == "wiki_pop" else ())
+    require_tables("signals", {k: q for k, (_d, q) in SIGNAL_SQL.items()})
     with_pv = "--no-pageviews" not in flags
     tmp = os.path.join(os.path.dirname(os.path.abspath(out)), f".signals-{os.getpid()}.tmp")
     sg = sqlite3.connect(tmp)
@@ -868,7 +862,7 @@ def _signals(sg, np, registry, out, release, with_pv, t0, own):
         pv = field("wiki.pageviews", "wiki", "<u4", "wiki_pop.pageviews (monthly)", "CC0 (Wikimedia pageviews)")
     sl = field("wiki.sitelinks", "wiki", "<u2", "wiki_pop.sitelinks", "CC0 (Wikidata)")
     miss = 0
-    for s_, cols, m_ in wiki_rows(feed("wiki_pop", ex.PG_SEARCH_DSN)):
+    for s_, cols, m_ in wiki_rows(feed("wiki_pop")):
         miss += m_
         if with_pv:
             pv[s_] = clamp(cols[0], np.uint32)
@@ -1513,7 +1507,7 @@ def _store_pages_out(store: str) -> tuple[int, int]:
     return n, n_open
 
 
-def cmd_webinput(registry: str, out_dir: str, release: str, gov_states: str = None) -> None:
+def cmd_webinput(registry: str, out_dir: str, release: str, gov_states: str = None, *flags) -> None:
     """The three web Tantivy indexes' input rows (SEARCH-RELEASE-FORMAT, the web text indexes), one file per
     KIND: OUT_DIR/{sites,pages,anchors}.rows.tsv.zst = `ident TAB columns`, COPY text escapes, exactly what
     tools/tantivy-structure/local-build.sh reads (`web_input.py map` turns the ident into the registry doc_id).
@@ -1523,14 +1517,24 @@ def cmd_webinput(registry: str, out_dir: str, release: str, gov_states: str = No
     With GOV_STATES (the release's gov-states.json, release/gov_states.py) a page on a state's government site
     gets that state's word (gov_state.state_token, "govstatenj") in its bag of words, so the engine can ask the
     pages index for one state's pages instead of reading hundreds of hits and keeping the state's. The
-    file given must be the one the release ships: the engine's query-time states come from it too."""
+    file given must be the one the release ships: the engine's query-time states come from it too.
+    The sites and anchors rows come from the build tables (--tables DIR, build_tables.py); the pages from the pages store
+    (SEARCH_PAGES_STORE). Neither is read from a database."""
     import hashlib
     import subprocess
     from urllib.parse import urlsplit
     t0 = time.time()
-    ex.check_source()
-    for q in list(WEB_INPUT_SQL.values()) + [PAGES_OUT_SQL]:
+    global TABLES
+    if gov_states == "--tables":                          # no gov-states file given: the flag came in its place
+        gov_states, flags = None, ("--tables",) + tuple(flags)
+    if "--tables" in flags and flags.index("--tables") + 1 < len(flags):
+        TABLES = flags[flags.index("--tables") + 1]
+    if not TABLES:
+        sys.exit("web-input needs --tables DIR: the pinned build-tables folder (tools/build-tables/export.sh writes it once) — refusing")
+    # the source guards (release-profiled, no page text, no history) ran when the tables were exported
+    for q in list(WEB_INPUT_SQL.values()):
         ex.check_sql_one(q)
+    require_tables("web-input", {k: q for k, q in WEB_INPUT_SQL.items() if k != "pages"})
     if not subprocess.run(["sh", "-c", "command -v zstd"], capture_output=True).stdout.strip():
         sys.exit("web-input: zstd is not installed — the rows are written as .tsv.zst")
     wi = _web_input_mod()
@@ -1547,6 +1551,8 @@ def cmd_webinput(registry: str, out_dir: str, release: str, gov_states: str = No
     os.makedirs(out_dir, exist_ok=True)
     res = {}
     store = _pages_store_mod().store_dir()                # SEARCH_PAGES_STORE: the pages from files (pages_store.py)
+    if not store:
+        sys.exit("web-input needs SEARCH_PAGES_STORE: the pages are read from the pages store, not from a database — refusing")
     for kind, sql in WEB_INPUT_SQL.items():
         ids = _registry_ids(registry, WEB_KIND_TYPE[kind])
         path = os.path.join(out_dir, f"{kind}.rows.tsv.zst")
@@ -1554,7 +1560,7 @@ def cmd_webinput(registry: str, out_dir: str, release: str, gov_states: str = No
         z = subprocess.Popen(["zstd", "-q", "-3", "-T1", "-f", "-o", part], stdin=subprocess.PIPE)
         sha, n_src, kept, prev, states = hashlib.sha256(), 0, 0, None, set()
         try:
-            for row in (_store_page_input(store) if kind == "pages" and store else stream(ex.PG_DSN, sql)):
+            for row in (_store_page_input(store) if kind == "pages" else table_rows("web-input", kind, sql, 1 + wi.COLS[kind])):
                 n_src += 1
                 if len(row) != 1 + wi.COLS[kind]:
                     sys.exit(f"web-input {kind}: the statement returned {len(row)} columns, web_input wants {1 + wi.COLS[kind]}")
@@ -1591,24 +1597,29 @@ def cmd_webinput(registry: str, out_dir: str, release: str, gov_states: str = No
         if kind == "pages" and gs is not None:
             gs["states"] = len(states)
             res[kind]["gov_states"] = gs
-    (n, n_open), = [_store_pages_out(store)] if store else list(stream(ex.PG_DSN, PAGES_OUT_SQL))
+    (n, n_open), = [_store_pages_out(store)]
     res["pages"]["dropped_capture_rule"] = {"pages": n, "of_which_open_dump": n_open}
     ex.report("web-input", t0, release=release, registry=os.path.basename(registry), out=out_dir, kinds=res)
 
 
-def cmd_anchorphrases(registry: str, out: str, release: str) -> None:
+def cmd_anchorphrases(registry: str, out: str, release: str, *flags) -> None:
     """anchor-phrases.sqlite: what many sites call one site, keyed by the SITE's registry doc_id (the engine's
     exact_anchor). One table, anchor_phrase(anchor, sources, doc_id), PRIMARY KEY (anchor, sources DESC, doc_id)
     WITHOUT ROWID: `WHERE anchor = ?` already reads the sites in the order exact_anchor wants (most linking
     sites first, doc_id breaks a tie), so LIMIT 2 reads two index entries. Rows of a domain the registry lacks are
     dropped and counted; a (doc_id, anchor) pair seen twice keeps its largest `sources`."""
     t0 = time.time()
-    ex.check_source()
+    global TABLES
+    if "--tables" in flags and flags.index("--tables") + 1 < len(flags):
+        TABLES = flags[flags.index("--tables") + 1]
+    if not TABLES:
+        sys.exit("anchor-phrases needs --tables DIR: the pinned build-tables folder (tools/build-tables/export.sh writes it once) — refusing")
     ex.check_sql_one(ANCHOR_PHRASE_SQL)
+    require_tables("anchor-phrases", {"anchor_phrase_src": ANCHOR_PHRASE_SQL})
     db = new_db(out)
     ri.idmap(db, registry, "idmap", types=(TYPES["site"],))
     db.execute("CREATE TEMP TABLE src (k TEXT, anchor TEXT, sources INTEGER)")
-    db.executemany("INSERT INTO src VALUES (?,?,?)", stream(ex.PG_DSN, ANCHOR_PHRASE_SQL))
+    db.executemany("INSERT INTO src VALUES (?,?,?)", table_rows("anchor-phrases", "anchor_phrase_src", ANCHOR_PHRASE_SQL, 3))
     n_src, n_anchor = db.execute("SELECT count(*), count(DISTINCT anchor) FROM src").fetchone()
     db.execute("CREATE TABLE anchor_phrase (anchor TEXT NOT NULL, sources INTEGER NOT NULL, doc_id INTEGER NOT NULL, "
                "PRIMARY KEY (anchor, sources DESC, doc_id)) WITHOUT ROWID")

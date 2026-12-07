@@ -291,11 +291,14 @@ def program_update(base: str, platform: str, mine: str, app_dir: str, rel: dict,
 
 # ================================================================================================ the data
 def pem(pubkey: str, path: str) -> str:
-    """The pinned key as a PEM file (update_apply.py reads one): ed25519:<64 hex> -> SubjectPublicKeyInfo."""
+    """The pinned key as a PEM file (update_apply.py reads one): ed25519:<64 hex> -> SubjectPublicKeyInfo.
+    Several keys (`ed25519:<hex>,ed25519:<hex>`, a rotation) -> one PEM block each, in the one file."""
     import base64
-    raw = bytes.fromhex(pubkey.split(":", 1)[1])
-    der = bytes.fromhex("302a300506032b6570032100") + raw
-    text = "-----BEGIN PUBLIC KEY-----\n" + base64.b64encode(der).decode() + "\n-----END PUBLIC KEY-----\n"
+    text = ""
+    for one in (k.strip() for k in pubkey.split(",") if k.strip()):
+        raw = bytes.fromhex(one.split(":", 1)[1])
+        der = bytes.fromhex("302a300506032b6570032100") + raw
+        text += "-----BEGIN PUBLIC KEY-----\n" + base64.b64encode(der).decode() + "\n-----END PUBLIC KEY-----\n"
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="ascii") as f:
         f.write(text)
@@ -550,6 +553,19 @@ def revert(data: str, s: dict, v: dict, why: str, *, platform: str, program: lis
     return act
 
 
+def stamp_selftest(res: dict, data: str, mine=None) -> dict:
+    """What a beta box reports (release/beta_gate.py reads it): the self-test result also names the program that ran it and
+    the answers version the install held at that moment, beside the data release selftest.run already names."""
+    res["program"] = str(mine or "") or None
+    try:
+        with open(lists_state_file(data), encoding="utf-8") as f:
+            ls = json.load(f)
+        res["lists_version"] = None if ls.get("quarantine") else ls.get("version")
+    except (OSError, ValueError, AttributeError):
+        res["lists_version"] = None
+    return res
+
+
 def verify(data: str, *, platform: str, program: list, port: int, state: str, has_se: bool = False, run=None,
            runner=subprocess.run, popen=None, current=current_release, now=None, mine=None) -> str | None:
     """After an update's restart, once the engine has reported ready (state "ready") or not (the engine exited or timed
@@ -578,11 +594,12 @@ def verify(data: str, *, platform: str, program: list, port: int, state: str, ha
         import selftest
         res = (run or selftest.run)(port, data, current(data), has_se=has_se, quarantined=bool(quarantined(data)))
     res["kind"] = v.get("kind")
+    stamp_selftest(res, data, mine)
     s["selftest"] = res
     act = None
     if v.get("kind") == "program" and in_window(s, now or time.time()):
         s["followup"] = True                               # updated in the night window: the rest of the night's check (data, answers) follows once the engine is up
-    if res.get("ok"):
+    if res.get("update_ok", res.get("ok")):                # missing answers alone do not undo a good update
         finish_verify(base_of(data), v)
     else:
         import selftest
@@ -607,13 +624,14 @@ def lists_verify(data: str, s: dict, version, *, port: int, platform: str, progr
     res = None
     if not why:
         res = (run or selftest.run)(port, data, current(data), has_se=has_se, quarantined=bool(quarantined(data)))
-        if not res.get("ok"):
+        if not res.get("update_ok", res.get("ok")):
             why = selftest.summary(res)
     if res is None:
         res = {"ok": False, "at": int(time.time()), "ms": 0, "checks": [{"name": "answers taken in", "status": "fail", "ms": 0, "why": why}]}
     res["kind"] = "lists"
+    stamp_selftest(res, data)
     s["selftest"] = res
-    if res.get("ok"):
+    if res.get("update_ok", res.get("ok")):
         return None
     return revert(data, s, {"kind": "lists", "to": version, "from": None}, why, platform=platform, program=program, runner=runner,
                   current=current)
@@ -715,6 +733,8 @@ def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, progr
             try:
                 li = lists_update(data, program, source, platform, runner, channel=ch, skip=failed_list(s, "lists"))
                 s["lists_result"] = li
+                if li.get("lists") == "skipped":           # answers not taken in is an error, never "up to date"
+                    result.append(f"ERROR lists skipped: {li.get('why')}"[:200])
                 if li.get("lists") == "fetched":
                     result.append(f"lists {li.get('version')}")
                     if li.get("was_quarantined"):          # the engine runs with the answers off: it starts again to take them

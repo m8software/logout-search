@@ -25,22 +25,9 @@ The chain of these commands for a whole release is `apps/search/build/release.to
 `apps/search/build/pipeline.py` (cached stages, bridges around what still reads Postgres): see
 `docs/internal/SEARCH-BUILD-PIPELINE.md`. What follows is each tool on its own.
 
-```bash
-apps/search/release/run-proto.sh start proto-20261001     # from the workstation (homeserver jump)
-apps/search/release/run-proto.sh status
-STAGES="sites vectors" apps/search/release/run-proto.sh start proto-20261001   # some stages only
-```
+The export prototype on a ZFS clone (`run-proto.sh`, `run-testbox.sh`) was deleted; `build/pipeline.py` runs these stages.
 
-`run-proto.sh` never reads the live database. It snapshots `nas/logout`, clones it to
-`nas/logout-release-proto` with `primarycache=metadata` (the export's reads and writes stay
-out of the ARC that live search depends on), runs a throwaway Postgres (`release-proto-pg`,
-autovacuum off, 2 GB / 2 CPUs, shared_buffers 256 MB) on the clone and one capped container per stage
-(`logout/search-api:1` + tantivy from `pip --target`, 4 GB / 4 CPUs). Between stages it times
-the live API on `tools/latency-queries.txt` so any cost to live search is on record. The
-clone and the release stay; the Postgres container is removed.
-
-Each `export.py` stage prints one JSON line (rows, seconds, bytes, peak RSS, cgroup peak) to
-`results-<release>.jsonl` next to the release.
+Each `export.py` stage prints one JSON line (rows, seconds, bytes, peak RSS, cgroup peak).
 
 ## Rules kept (hard checks — the export refuses, it does not warn)
 
@@ -164,9 +151,9 @@ The engine refuses the whole release, with the message, when any of these fails:
   writer thread, two builds are then byte-identical (`tvrepro`). Multi-threaded builds split
   documents across segments differently; the writer settings belong to Tantivy-structure.
 
-### text/wiki: the Rust builder (run-testbox.sh)
+### text/wiki: the Rust builder
 
-`run-testbox.sh` stage `wiki` builds `text/wiki` with `apps/search/tools/tantivy-structure` (Rust,
+The `wiki` stage built (before the pipeline took over)  `text/wiki` with `apps/search/tools/tantivy-structure` (Rust,
 `tantivy =0.26.2`, built once from the committed `Cargo.lock` into `<work>/bin`): nothing
 displayable is stored, `doc_id` (the registry's) is a fast + indexed field, so titles and snippets
 come from SQLite by doc_id. It needs the registry first (`release_v1.py wikiinput` pairs

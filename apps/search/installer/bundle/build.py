@@ -35,11 +35,20 @@ NEWS = os.path.join(SEARCH, "news")
 # "No module named 'trgm'" patching lookup.sqlite)
 LOOKUP_TOOLS = os.path.join(SEARCH, "tools", "sqlite_lookups")
 
-# what the engine image copies (serve/api/Dockerfile), less the servers' own tools; shipped on disk so search_api.py runs as a file
-ENGINE_FILES = ["search_api.py", "lookups_sqlite.py", "lookups_release.py", "kinds_release.py", "tv_open.py", "release_root.py",
-                "sem_ivf.py", "site_pages.py", "product_table.py", "gov_state.py", "site_slots.py", "state_anchor.py", "result_store.py", "compute_cache.py", "provenance.py", "parts.py", "stage_version.py", "stage_aliases.py", "start_trace.py", "warmplan.py", "stage_assembly.py", "stage_local.py", "stage_verdict.py", "stage_place.py", "stage_list.py", "stage_card.py", "card_text.py", "stage_base.py", "stage_parts.py", "facts.py", "news_sqlite.py", "instant_answers.py", "airport_status.py", "almanac.py", "tide_model.py", "tides.json.gz", "world_places.py", "world_cities.tsv.gz", "almanac_sky.json.gz", "frost_normals.tsv.gz", "ranker.json", "warmplans.json", "shop_stores.json", "warm.py",
-                "native_host.py", "rtc_peer.py", "ice_addresses.py", "av_absent.py", "NOTICE"]
-ENGINE_DIRS = ["licenses"]
+# what the engine image copies: the one list, serve/api/engine-files.txt, less the build-only lines (a second word "build");
+# shipped on disk so search_api.py runs as a file. A name ending in "/" is a folder.
+def _engine_list() -> list:
+    out = []
+    with open(os.path.join(ENGINE, "engine-files.txt"), encoding="utf-8") as f:
+        for line in f:
+            w = line.split()
+            if w and not w[0].startswith("#") and w[1:2] != ["build"]:
+                out.append(w[0])
+    return out
+
+
+ENGINE_FILES = [n for n in _engine_list() if not n.endswith("/")]
+ENGINE_DIRS = [n.rstrip("/") for n in _engine_list() if n.endswith("/")]
 # the collectors `start` runs beside the engine (news, scores, weather), shipped on disk like the engine's own files.
 # sports_personal.py is not part of the public copy and never shipped: sports.py runs on the cleared open sources without it
 NEWS_FILES = ["poller.py", "sports.py", "wxall.py", "fx.py", "newsdb.py", "schema-sqlite.sql", "feeds-public.tsv"]
@@ -48,7 +57,7 @@ ANALYSED = [os.path.join(INSTALLER, "logout_search.py"), os.path.join(ENGINE, "s
             os.path.join(ENGINE, "rtc_peer.py"), os.path.join(ENGINE, "av_absent.py"), os.path.join(INSTALLER, "install.py"), os.path.join(RELEASE, "update_fetch.py"), os.path.join(RELEASE, "update_apply.py"),
             os.path.join(INSTALLER, "autoupdate.py"), os.path.join(INSTALLER, "selftest.py"), os.path.join(INSTALLER, "doctor.py"), os.path.join(INSTALLER, "firstrun.py"), os.path.join(INSTALLER, "mcp_server.py")] + [os.path.join(NEWS, f) for f in ("poller.py", "sports.py", "wxall.py", "fx.py", "newsdb.py")]
 ICON = os.path.join(HERE, "logout-search.ico")
-COLLECT_ALL = ["onnxruntime", "tokenizers", "tantivy", "psycopg", "psycopg_binary",
+COLLECT_ALL = ["onnxruntime", "tokenizers", "tantivy",
                "aiortc", "aioice", "pylibsrtp", "google_crc32c", "qrcode"]      # the peer (other devices pair through it)
 
 
@@ -107,7 +116,7 @@ def pyinstaller(stage: str, work: str, dist: str) -> None:
             "--hidden-import", "feedparser", "--hidden-import", "defusedxml.ElementTree", "--hidden-import", "certifi", "--hidden-import", "zstandard",
             "--collect-data", "certifi",
             "--add-data", f"{os.path.join(stage, 'version.txt')}{os.pathsep}.",
-            "--hidden-import", "numpy", "--hidden-import", "psycopg", "--hidden-import", "websockets",
+            "--hidden-import", "numpy", "--hidden-import", "websockets",
             "--exclude-module", "av"]               # PyAV is FFmpeg (GPL codecs): never in the bundle, av_absent.py stands in
     for m in COLLECT_ALL:
         args += ["--collect-all", m]
@@ -191,7 +200,7 @@ def smoke(folder: str) -> None:
     if sv < (3, 43) or not imp.get("fts5_contentless_delete"):
         raise SystemExit(f"smoke: the bundle's SQLite {imp['sqlite']} cannot read the release's place index (needs 3.43+)")
     assert "search_api.py" in imp["engine_files"] and "ranker.json" in imp["engine_files"], imp
-    print("  libraries: " + ", ".join(f"{k} {imp[k]}" for k in ("numpy", "tantivy", "onnxruntime", "tokenizers", "psycopg")))
+    print("  libraries: " + ", ".join(f"{k} {imp[k]}" for k in ("numpy", "tantivy", "onnxruntime", "tokenizers")))
     with tempfile.TemporaryDirectory() as t:              # the updater is in the bundle and answers
         au = json.loads(run("autoupdate", "status", "--dest", t))
         assert au["enabled"] is True and au["channel"] == "stable", au
@@ -226,7 +235,7 @@ def smoke(folder: str) -> None:
         os.makedirs(os.path.join(rel, "models", "rerank-turbo"))
         with open(os.path.join(rel, "manifest.json"), "w") as f:
             json.dump({"release": "fx-1", "engine": {"reranker": {"cpu": "models/rerank-turbo"}}}, f)
-        for n in ("tokenizer.json", "model_int8.onnx"):
+        for n in ("tokenizer.json", "model.onnx"):
             open(os.path.join(rel, "models", "rerank-turbo", n), "w").close()
         sys.path.insert(0, RELEASE)
         import release_ptr

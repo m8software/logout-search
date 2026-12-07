@@ -57,6 +57,12 @@ N_SITE_KINDS = (N_SITE_LABEL, N_HOST, N_DOMAIN, N_SELF)
 # A misspelt name still gets its answer (owner, 2026-11-22: "how tall is skatteboo" led the list with Cam Skattebo's
 # article and showed no height). SEARCH_FACTS_RESPELL=1 (default; =0 is off): see Facts.respelt / Facts.respelled.
 RESPELL_ON = os.environ.get("SEARCH_FACTS_RESPELL", "1") == "1"
+# A person's height as the linked Wikipedia article states it: facts_build --article-values puts it in
+# article_values beside Wikidata's P2048. When the two differ by ARTICLE_GAP_CM (an inch) or more, the box leads with
+# the article's number, the page it links, and says what Wikidata lists; under that, or with no article value (an
+# older facts file has no such table), it is Wikidata's as before. SEARCH_FACTS_ARTICLE=0 turns it off.
+ARTICLE_ON = os.environ.get("SEARCH_FACTS_ARTICLE", "1") == "1"
+ARTICLE_GAP_CM = 2.5
 RESPELL_MIN = 5                             # letters a word needs before one of them may be a slip (stage_base.TYPO_MIN)
 RESPELL_WORDS = 4                           # a longer name is not respelt
 _LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -295,6 +301,7 @@ class Facts(ReleaseTable):
         self.templates = [(pid, re.compile(pattern_regex(p))) for pid, p in self.q("SELECT pid, pattern FROM templates ORDER BY pid, ord")]
         self.classes = {cls: (words.split("|"), dateprop) for cls, words, _q, dateprop in self.q("SELECT cls, words, qid, dateprop FROM list_classes")}
         self.genres = dict(self.q("SELECT word, genre FROM genres"))
+        self.has_article_values = bool(self.q("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'article_values'"))
         words = sorted({w for ws, _d in self.classes.values() for w in ws}, key=len, reverse=True)
         gen = sorted(self.genres, key=len, reverse=True)
         self._list_rx = re.compile(r"^(?:(?:the |best |top |list of |all )+)?(?:(?P<g>" + "|".join(map(re.escape, gen)) + r") )?"
@@ -351,6 +358,16 @@ class Facts(ReleaseTable):
     # -- lookups
     def facts_of(self, d: int, pid: int) -> list[tuple]:
         return self.q("SELECT v, unit, prec, at, until, vdoc FROM facts WHERE doc_id = ? AND pid = ? ORDER BY ord", d, pid)
+
+    def article_value(self, d: int, pid: int) -> float | None:
+        """The height in cm the article itself states (article_values), or None: off, no table, none for this article."""
+        if not ARTICLE_ON or not self.has_article_values:
+            return None
+        row = self.q("SELECT v, unit FROM article_values WHERE doc_id = ? AND pid = ?", d, pid)
+        try:
+            return float(row[0][0]) * _LEN_M[row[0][1]] * 100 if row else None
+        except (ValueError, KeyError):
+            return None
 
     def has(self, d: int, pid: int) -> bool:
         return bool(self.q("SELECT 1 FROM facts WHERE doc_id = ? AND pid = ? LIMIT 1", d, pid))
@@ -528,12 +545,16 @@ class Facts(ReleaseTable):
     def fact_card(self, d: int, pid: int, lk, today: dt.date | None = None) -> dict | None:
         p = self.props[pid]
         rows = self.facts_of(d, pid)
-        if not rows:
+        art = self.article_value(d, pid) if p["unit"] == "height" and p["kind"] == "quantity" else None
+        if not rows and art is None:
             return None
         title = lk.title(d) or ""
         url = _WIKI + title.replace(" ", "_")
         today = today or dt.date.today()
         kind, fam, label = p["kind"], p["unit"], p["label"]
+        if not rows:                                               # the article states a height, Wikidata has none
+            return answer_card("fact", title, url, fmt_quantity(fam, f"{art:g}", "cm"), "", label=label, value=f"{art:g}", unit="cm",
+                               property=p["prop"], source="Wikipedia")
         v, unit, prec, at, until, vdoc = rows[0]
         if kind == "date":
             date, text = fmt_date(v, prec)
@@ -562,6 +583,14 @@ class Facts(ReleaseTable):
             if not text:
                 return None
             detail = f"as of {at[:4]}" if at and re.match(r"^\d{4}", at) else ""
+            if art is not None and unit in _LEN_M and abs(art - float(v) * _LEN_M[unit] * 100) >= ARTICLE_GAP_CM:
+                # the article and Wikidata disagree by an inch or more: the article's number is the page the box links
+                #, Wikidata's is shown beside it. Measured 2026-11-24 against ESPN's listed heights for 15 people
+                # where they differ: the article was closer for 11, Wikidata for 4; for the 5 off by an inch or more, 3 and 2
+                text_art = fmt_quantity(fam, f"{art:g}", "cm")
+                if text_art:
+                    return answer_card("fact", title, url, text_art, f"Wikidata lists {text}", label=label, value=f"{art:g}", unit="cm",
+                                       property=p["prop"], source="Wikipedia", wikidata=text)
             return answer_card("fact", title, url, text, detail, label=label, value=v, unit=unit or None, as_of=at, property=p["prop"], source="Wikidata")
         if kind == "coord":
             text = fmt_coord(v)

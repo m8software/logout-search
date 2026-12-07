@@ -40,6 +40,10 @@
 #                                                 extension to ~/.local/share/logout-search/extension
 #   apps/search/tools/dev-engine.sh down          stop and remove the dev containers (state kept)
 #
+# Engine code changes reach search-rtc-dev through infra/search-indexhost/deploy.sh deploy rtc: an image built from a named
+# commit on that commit's search-api image, smoked, switched, watched, switched back on failure. This script's `deploy` still lays the
+# image over whatever search-api runs; use it for the first setup and the news pollers, not for engine changes.
+#
 # Iterating: edit search_api.py / native_host.py / rtc_peer.py ice_addresses.py / news/*.py here, then
 # `deploy` (about a minute; rebuilds only what changed). Page changes go through
 # infra/search-public/push.sh instead. Extension changes: reload it in brave://extensions.
@@ -68,7 +72,10 @@ cmd_deploy() {
     source "${REPO}/utility/deploy-lock.sh"
     lock_acquire indexhost "dev-engine.sh deploy" "$REPO"
     trap 'lock_release indexhost || true' EXIT
-    api=$(tar czf - -C "${REPO}/apps/search/serve/api" native_host.py rtc_peer.py ice_addresses.py search_api.py gov_state.py site_slots.py product_table.py site_pages.py news_sqlite.py instant_answers.py airport_status.py almanac.py tide_model.py tides.json.gz world_places.py world_cities.tsv.gz almanac_sky.json.gz frost_normals.tsv.gz ranker.json warmplans.json Dockerfile.rtc av_absent.py rtc_selfcheck.py lookups_release.py lookups_sqlite.py facts.py memstat.py sq_candidates.py warm.py result_store.py compute_cache.py parts.py stage_version.py stage_aliases.py start_trace.py warmplan.py stage_assembly.py stage_local.py stage_verdict.py stage_place.py stage_list.py stage_card.py card_text.py stage_base.py stage_parts.py | base64 -w0)
+    # the engine's files: the one list, serve/api/engine-files.txt, plus what the image build needs beside it
+    local apidir="${REPO}/apps/search/serve/api" files
+    mapfile -t files < <(bash "${apidir}/engine-files.sh" list)
+    api=$(tar czf - -C "$apidir" "${files[@]}" engine-files.txt engine-files.sh Dockerfile.rtc | base64 -w0)
     news=$(tar czf - -C "${REPO}/apps/search/news" Dockerfile poller.py newsdb.py pg_to_sqlite.py schema.sql schema-sqlite.sql feeds.tsv feeds-more.tsv feeds-public.tsv sports.py sports_personal.py weather.py wxall.py fx.py | base64 -w0)
     remote <<EOF
 set -euo pipefail
@@ -80,9 +87,9 @@ base=\$(docker inspect search-api --format '{{.Config.Image}}')
 docker build -q -f \$J/rtc/Dockerfile.rtc --build-arg BASE="\$base" -t logout/search-rtc:dev \$J/rtc | tail -1
 docker build -q -t logout/search-news:dev \$J/news-dev | tail -1
 
-# search-api answers from a release folder with Postgres off since rc5 (2026-10-08): it then has no PGHOST. The
-# engine gets the same release folder. The two "mine" pollers write a file (NEWS_SQLITE) and need no Postgres:
-# they start either way (with no PGHOST they were skipped, so a deploy never started or renewed them).
+# search-api answers from a release folder (no Postgres since rc5, 2026-10-08; the engine has no Postgres code since):
+# the engine gets the same release folder. The two "mine" pollers write a file (NEWS_SQLITE) and start either way
+# (with no PGHOST they were skipped, so a deploy never started or renewed them).
 pghost=\$(docker inspect search-api --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^PGHOST=//p')
 rel=\$(docker inspect search-api --format '{{range .Mounts}}{{if eq .Destination "/rel"}}{{.Source}}{{end}}{{end}}')
 pgnet=""; pgip=""
@@ -90,7 +97,7 @@ if [ -n "\$pghost" ]; then
   pgnet=\$(docker inspect "\$pghost" --format '{{range \$k, \$v := .NetworkSettings.Networks}}{{\$k}} {{end}}' | awk '{print \$1}')
   pgip=\$(docker inspect "\$pghost" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' | awk '{print \$1}')
 fi
-[ -n "\$pghost" ] || [ -n "\$rel" ] || { echo "search-api has neither PGHOST nor a /rel folder: nothing for the engine to answer from" >&2; exit 1; }
+[ -n "\$rel" ] || { echo "search-api has no /rel folder: nothing for the engine to answer from" >&2; exit 1; }
 envf=\$(mktemp); trap 'rm -f \$envf' EXIT
 docker inspect search-api --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^PG(USER|PASSWORD)=' > \$envf || true
 
@@ -103,17 +110,16 @@ for svc in news sports; do
     -v \$ST:/state logout/search-news:dev \$cmd >/dev/null
 done
 
-# host network: the engine's LAN (and VPN) addresses are its WebRTC candidates; it reaches
-# indexhost's Postgres at the container's bridge address
+# host network: the engine's LAN (and VPN) addresses are its WebRTC candidates
 docker rm -f search-rtc-dev >/dev/null 2>&1 || true
 if [ -s /mnt/nas/logout/search/result-store/results.sqlite ] && [ -s "\$ST/results.sqlite" ]; then
   sqlite3 "\$ST/results.sqlite" "ATTACH '/mnt/nas/logout/search/result-store/results.sqlite' AS s; INSERT OR REPLACE INTO main.curated SELECT * FROM s.curated;" 2>/dev/null || true
   chown 1000:1000 "\$ST/results.sqlite"
 fi
 docker run -d --name search-rtc-dev --network host --restart unless-stopped -v \$ST:/state -v ${NEWS_STORE}:/news \
-  \${rel:+-v "\$rel:/rel:ro"} \${pgip:+-e PGHOST="\$pgip"} \
+  \${rel:+-v "\$rel:/rel:ro"} \
   --env-file <(docker inspect search-api --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -vE '^(PGHOST|SEARCH_STORE)=') \
-  -e SEARCH_NEWS_DB=news -e SEARCH_NEWS_SQLITE_EXTRA=/state/news-mine.sqlite -e SEARCH_TYPO_NAMES=links,places -e SEARCH_ANSWER_DEAD=1 -e SEARCH_PLACE_UNDER_THING=-40 -e SEARCH_TYPO_WORD_DF=3000 -e SEARCH_LINK_SITE_MIN_SITELINKS=1 -e SEARCH_LINK_SITE_LOW_GUARD=1 -e LOGOUT_ENGINE_NAME=indexhost -e LOGOUT_ENGINE_IP=${INDEXHOST_IP} \
+  -e SEARCH_NEWS_SQLITE_EXTRA=/state/news-mine.sqlite -e SEARCH_TYPO_NAMES=links,places -e SEARCH_ANSWER_DEAD=1 -e SEARCH_PLACE_UNDER_THING=-40 -e SEARCH_TYPO_WORD_DF=3000 -e SEARCH_LINK_SITE_MIN_SITELINKS=1 -e SEARCH_LINK_SITE_LOW_GUARD=1 -e LOGOUT_ENGINE_NAME=indexhost -e LOGOUT_ENGINE_IP=${INDEXHOST_IP} \
   -e LOGOUT_ENGINE_VIA="WebRTC (dev)" -e ENGINE_QUERY_LOG=/state/queries.jsonl -e ENGINE_QUERY_SRC=rtc \
   -e SEARCH_STORE=/state/results.sqlite -e WARM_HEAD=2000 -e WARM_REL=/rel -e WARM_NEWS_DB=/news/news.sqlite \
   -v ${TWIN_SHARED}:/twin:ro -e WARM_EXTRA_LIST=/twin/list.txt \
@@ -121,7 +127,7 @@ docker run -d --name search-rtc-dev --network host --restart unless-stopped -v \
   -v /mnt/nas/logout/search/cardlinks:/cardlinks:ro -e SEARCH_CARDLINKS=/cardlinks/cardlinks.sqlite \
   -v /mnt/nas/logout/search/wikilinks:/wikilinks:ro \
   -v /mnt/nas/logout/search/se:/se:ro \
-  -v /mnt/nas/logout/search/ce-st3:/ce:ro \
+  -v /mnt/nas/logout/search/ce-st3-fp32:/ce:ro \
   logout/search-rtc:dev >/dev/null
 
 # the extension's native host: one throwaway container per browser connection
@@ -134,13 +140,13 @@ ip=\$(ip -4 route get 192.0.2.1 | awk '{for (i = 1; i < NF; i++) if (\$i == "src
 rel=\$(docker inspect search-api --format '{{range .Mounts}}{{if eq .Destination "/rel"}}{{.Source}}{{end}}{{end}}')
 exec docker run --rm -i --network container:search-api \${rel:+-v "\$rel:/rel:ro"} \
   --env-file <(docker inspect search-api --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -v '^SEARCH_STORE=') \
-  -e SEARCH_STORE=/state/results.sqlite -e SEARCH_NEWS_DB=news -e SEARCH_NEWS_SQLITE_EXTRA=/state/news-mine.sqlite -e SEARCH_TYPO_NAMES=links,places -e SEARCH_ANSWER_DEAD=1 -e SEARCH_PLACE_UNDER_THING=-40 -e SEARCH_TYPO_WORD_DF=3000 -e SEARCH_LINK_SITE_MIN_SITELINKS=1 -e SEARCH_LINK_SITE_LOW_GUARD=1 -e LOGOUT_ENGINE_NAME=indexhost -e LOGOUT_ENGINE_IP="\$ip" -e LOGOUT_ENGINE_VIA="dev relay over ssh" -e ENGINE_QUERY_LOG=/state/queries.jsonl -e ENGINE_QUERY_SRC=extension \
+  -e SEARCH_STORE=/state/results.sqlite -e SEARCH_NEWS_SQLITE_EXTRA=/state/news-mine.sqlite -e SEARCH_TYPO_NAMES=links,places -e SEARCH_ANSWER_DEAD=1 -e SEARCH_PLACE_UNDER_THING=-40 -e SEARCH_TYPO_WORD_DF=3000 -e SEARCH_LINK_SITE_MIN_SITELINKS=1 -e SEARCH_LINK_SITE_LOW_GUARD=1 -e LOGOUT_ENGINE_NAME=indexhost -e LOGOUT_ENGINE_IP="\$ip" -e LOGOUT_ENGINE_VIA="dev relay over ssh" -e ENGINE_QUERY_LOG=/state/queries.jsonl -e ENGINE_QUERY_SRC=extension \
   -v /mnt/nas/logout/search/bench/jobs/rtc/state:/state -v ${NEWS_STORE}:/news \
   -v /mnt/nas/logout/search/sitenav:/sitenav:ro -e SEARCH_SITENAV=/sitenav/sitenav.jsonl \
   -v /mnt/nas/logout/search/cardlinks:/cardlinks:ro -e SEARCH_CARDLINKS=/cardlinks/cardlinks.sqlite \
   -v /mnt/nas/logout/search/wikilinks:/wikilinks:ro \
   -v /mnt/nas/logout/search/se:/se:ro \
-  -v /mnt/nas/logout/search/ce-st3:/ce:ro \
+  -v /mnt/nas/logout/search/ce-st3-fp32:/ce:ro \
   --entrypoint python logout/search-rtc:dev /app/native_host.py
 NH
 chmod 755 \$J/nh-dev.sh
