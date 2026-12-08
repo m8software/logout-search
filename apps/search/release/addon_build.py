@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build one signed add-on for `install.py addon install` (the optional data files that are not part of a release).
 
-    addon_build.py build --name wikilinks|se-howto --file FILE --out OUT --version V --fits RELEASE_ID [--fits ...]
+    addon_build.py build --name wikilinks|se-howto|scripture|... --file FILE --out OUT --version V --fits RELEASE_ID [--fits ...]
                          --key KEY.pem [--compress none|xz] [--title T] [--licence-name N] [--licence-url U] [--notice-file F]
     addon_build.py check OUT --name NAME --pubkey KEY.pub|HEX      (what the installer will accept: signature, size, sha256, rules)
 
@@ -73,6 +73,33 @@ DEFAULTS = {
         "notice": ("Contains data from Wikidata (https://www.wikidata.org), available under the Creative Commons CC0 1.0 Universal "
                    "public domain dedication. Changes: the chosen identifier fields joined to English Wikipedia titles and made "
                    "into addresses by Logout (tools/card-links.py). This file is shared under CC0 1.0."),
+    },
+    "scripture": {
+        "title": "Scripture passages (scripture.sqlite)",
+        "description": "The text of the Bible (five English translations, the JPS 1917 Tanakh, Hebrew and Greek), the Quran (Arabic and the "
+                       "Clear Quran in English), the Bhagavad Gita (Sanskrit and English), the Dhammapada (Pali and English) and the Baltimore "
+                       "Catechism No. 2, for the passage card "
+                       "and its choice of version. Built by tools/build_scripture.py.",
+        "licence": ("Public domain, CC0 1.0, CC BY 3.0 and CC BY-ND 4.0, by text (see the notice)", "https://creativecommons.org/licenses/by-nd/4.0/"),
+        "notice": ("Each text is under its own terms. "
+                   "Public domain: King James Version, Berean Standard Bible, World English Bible, American Standard Version (1901), "
+                   "Young's Literal Translation, JPS Tanakh (1917), Westminster Leningrad Codex and the Byzantine Greek New Testament, "
+                   "as published by eBible.org; the Mahasangiti "
+                   "Tipitaka Pali text, via SuttaCentral; The Bhagavad-Gita translated by Annie Besant with its Sanskrit text, via "
+                   "Wikisource; A Catechism of Christian Doctrine No. 2 (1885), via Project Gutenberg. "
+                   "Changes to these: paragraph signs, the square brackets round supplied words and inline verse numbers removed; "
+                   "the Hebrew text filed under the English chapter and verse. "
+                   "CC0 1.0: the Dhammapada translated by Bhikkhu Sujato (SuttaCentral). "
+                   "Clear Quran: Translation by Talal Itani, ClearQuran.com (https://clearquran.com), CC BY-ND 4.0 with the "
+                   "translator's added permission to reformat and to use commercially; the wording is unchanged. "
+                   "Arabic Quran: Tanzil Quran Text (Uthmani, Version 1.1), Copyright (C) 2007-2026 Tanzil Project, License: Creative "
+                   "Commons Attribution 3.0. This copy of the Quran text is carefully produced, highly verified and continuously "
+                   "monitored by a group of specialists at Tanzil Project. TERMS OF USE: Permission is granted to copy and distribute "
+                   "verbatim copies of this text, but CHANGING IT IS NOT ALLOWED. This Quran text can be used in any website or "
+                   "application, provided that its source (Tanzil Project) is clearly indicated, and a link is made to tanzil.net to "
+                   "enable users to keep track of changes. This copyright notice shall be included in all verbatim copies of the "
+                   "text, and shall be reproduced appropriately in all files derived from or containing substantial portion of this "
+                   "text. Please check updates at: http://tanzil.net/updates/ . The Arabic text is stored unchanged."),
     },
 }
 

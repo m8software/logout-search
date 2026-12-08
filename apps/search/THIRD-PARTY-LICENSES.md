@@ -147,3 +147,27 @@ files on a schedule; a search reads the local copy and never causes a request.
 | Airport names, codes, towns and positions | OurAirports `airports.csv` (ourairports.com/data) | Public domain (the project's own dedication) | none required |
 | On-time record by flight number (monthly, about two months late) | Bureau of Transportation Statistics, Marketing Carrier On-Time Performance, `transtats.bts.gov/PREZIP` | US government work, public domain in the United States (17 U.S.C. 105) | "Bureau of Transportation Statistics", linked, on the card |
 
+## Scripture passages (the `scripture` add-on, `scripture.sqlite`)
+
+Built by `tools/build_scripture.py` and read by `serve/api/scripture.py` (`SEARCH_SCRIPTURE`). Only texts whose licence
+was read at its source on 2026-12-07 are in the file. A text is never cut inside a verse, and the card names the version
+shown with a link to its source.
+
+| Text | Source | Licence | Credit shown |
+|---|---|---|---|
+| King James Version; Berean Standard Bible; World English Bible; American Standard Version (1901); Young's Literal Translation; JPS Tanakh (1917); Westminster Leningrad Codex (Hebrew); Byzantine Greek New Testament. Changed: paragraph signs, the square brackets round supplied words and eBible's inline Hebrew verse numbers removed; the Hebrew text filed under the English chapter and verse | eBible.org, `ebible.org/Scriptures/<id>_vpl.zip` (each translation's page states "public domain") | Public domain | "Public domain", linked to the translation's eBible page |
+| Quran, Arabic (Uthmani, version 1.1). Stored and served unchanged; the notice is kept in the file (`meta` `notice:ar`) and in the add-on's notice | Tanzil Project, `tanzil.net` | CC BY 3.0; verbatim copies only, source named with a link to tanzil.net | "Tanzil Quran Text, Tanzil Project", linked to tanzil.net |
+| Clear Quran, English. Wording unchanged | Talal Itani, `clearquran.com/download` | CC BY-ND 4.0, with the translator's added permission to reformat, quote and use in commercial projects | "Translation by Talal Itani, ClearQuran.com", linked |
+| The Bhagavad-Gita, translated by Annie Besant (1905; 4th edition 1922), English, and the Sanskrit text printed with it. Changed: page furniture and footnote marks removed; verses filed by the Sanskrit verse number | Wikisource, `en.wikisource.org/wiki/Bhagavad-Gita_(Besant_4th)` (tagged PD-old; the translator died in 1933) | Public domain | "The Bhagavad-Gita, translated by Annie Besant, via Wikisource. Public domain", linked |
+| Dhammapada, English, translated by Bhikkhu Sujato | SuttaCentral `bilara-data`, branch `published` | CC0 1.0 | "Translation by Bhikkhu Sujato, SuttaCentral. CC0", linked |
+| Dhammapada, Pali (Mahāsaṅgīti Tipiṭaka Buddhavasse 2500) | SuttaCentral `bilara-data`, `root/pli/ms` | Public domain (Public Domain Mark) | "Mahāsaṅgīti Tipiṭaka, via SuttaCentral. Public domain", linked |
+| A Catechism of Christian Doctrine, No. 2 (the Baltimore Catechism, 1885) | Project Gutenberg ebook 14552 | Public domain in the United States | "A Catechism of Christian Doctrine, No. 2 (1885), Project Gutenberg. Public domain", linked |
+
+Left out because the licence does not allow it or could not be confirmed: the Catechism of the Catholic Church (1992,
+copyright Libreria Editrice Vaticana); the Quran translations offered at tanzil.net/trans ("for non-commercial purposes
+only"), Yusuf Ali and Saheeh International among them; Pickthall's translation (1930, public domain per Wikisource, but
+the only verse-per-line copy found, `github.com/fawazahmed0/quran-api`, names tanzil.net as its source: left out until a
+copy with a clean origin is found); the NET Bible and other copyrighted modern Bible translations;
+the Douay-Rheims (public domain, but its psalm numbering differs and is not yet mapped); the hadith collections (checked: `github.com/fawazahmed0/hadith-api`, whose English
+texts name no translator or source, and sunnah.com, which could not be read; no public-domain or openly licensed English
+translation was found); the Bhagavad Gita translations of Sivananda, Chinmayananda, Gambhirananda and Prabhupada (in copyright).

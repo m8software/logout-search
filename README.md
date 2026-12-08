@@ -16,8 +16,8 @@ is answered from that file, on your machine, and is sent nowhere.
 This repository is the engine and everything used to build its data. It is published from our
 private working repository by copying the current files, without history.
 
-**State, 2026-11-08:** the engine runs on Linux and Windows, and in a Docker container (`apps/search/docker`, no database). The data release
-`proto-20261108-rc15` is signed and published as the Hugging Face dataset
+**State, 2026-12-08:** the engine runs on Linux and Windows, and in a Docker container (`apps/search/docker`, no database). The search data
+is signed and published, with an update every day, as the Hugging Face dataset
 [logoutsearch/logout-search](https://huggingface.co/datasets/logoutsearch/logout-search), which also
 holds the public key and the install command. One program, `logout-search`, installs the data, starts the engine,
 keeps it updated and connects the browser extension; the bundles for Linux and Windows are

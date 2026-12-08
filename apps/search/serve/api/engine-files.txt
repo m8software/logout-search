@@ -44,6 +44,7 @@ news_sqlite.py
 instant_answers.py
 airport_status.py
 almanac.py
+scripture.py
 tide_model.py
 tides.json.gz
 world_places.py

@@ -1376,6 +1376,8 @@ ADDONS = {
                 "what": "the card's site sections: tickets, shop, support... from each official site's own menu (SEARCH_SITENAV)"},
     "cardlinks": {"file": "cardlinks.sqlite", "env": "SEARCH_CARDLINKS",
                   "what": "the card's accounts and More links, from Wikidata (SEARCH_CARDLINKS)"},
+    "scripture": {"file": "scripture.sqlite", "env": "SEARCH_SCRIPTURE",
+                  "what": "passages of scripture in the card, with a choice of version: Bible, Tanakh, Quran, Bhagavad Gita, Dhammapada, Baltimore Catechism (SEARCH_SCRIPTURE)"},
 }
 ADDON_FORMAT = 1
 
@@ -2143,6 +2145,8 @@ def engine_env(base: str, port: int = 8090, release_dir: str | None = None) -> d
         env["SEARCH_SITENAV"] = os.path.join(cur, "sitenav.jsonl")
     if os.path.isfile(os.path.join(real, "cardlinks.sqlite")):
         env["SEARCH_CARDLINKS"] = os.path.join(cur, "cardlinks.sqlite")
+    if os.path.isfile(os.path.join(real, "scripture.sqlite")):
+        env["SEARCH_SCRIPTURE"] = os.path.join(cur, "scripture.sqlite")
     if os.path.isdir(os.path.join(real, "models", "rerank-gov")):
         env["SEARCH_CE_GOV_DIR"] = os.path.join(cur, "models", "rerank-gov")
     env.update(addon_env(base, m["release"]))                        # optional signed add-ons (BASE/addons): wikilinks, se-howto

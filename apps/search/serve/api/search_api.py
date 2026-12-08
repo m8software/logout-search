@@ -3956,6 +3956,28 @@ def flight_ontime_card(q: str) -> dict | None:
     return airport_status.flight_card(asked[0], asked[1], flown, feed[0], _airport_index(), sure=asked[2])
 
 
+# A passage of scripture (scripture.py, 2026-12-07): "john 3:16", "quran 2:255", "dhammapada 183". The text is the
+# scripture add-on (SEARCH_SCRIPTURE=<scripture.sqlite>, tools/build_scripture.py); an engine without the file or the
+# module has no such card. Every version of the passage goes out in the one reply; the page switches between them.
+SCRIPTURE_PATH = os.environ.get("SEARCH_SCRIPTURE", "").strip()
+_scripture_store: list = []
+
+
+def scripture_card(q: str) -> dict | None:
+    """The passage card for a search that asks for one, else None."""
+    if not SCRIPTURE_PATH:
+        return None
+    try:
+        import scripture
+    except ImportError:
+        return None
+    if scripture.parse(q) is None:
+        return None
+    if not _scripture_store:
+        _scripture_store.append(scripture.open_store(SCRIPTURE_PATH))
+    return scripture.answer(q, _scripture_store[0])
+
+
 # "mets game tonight" when the Mets have nothing in the next 7 days (2026-09-30): the page says so
 # instead of showing junk. Only for a query that asks about a game (score / game / schedule /
 # tonight …), names exactly one team of a built-in league, and is not an NFL/NBA team the
@@ -7562,6 +7584,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self.log_message("on-time record failed: %s", type(e).__name__)
                 ontime = None
+            try:                                            # a passage of scripture, from the add-on file (scripture.py)
+                with stage("scripture"):
+                    passage = scripture_card(q) if len(q) >= 4 else None
+            except Exception as e:
+                self.log_message("scripture failed: %s", type(e).__name__)
+                passage = None
             try:                                            # NFL/NBA team named (no page asks ESPN)
                 with stage("espn"):
                     espn = (cached(("espn", q.lower()), lambda: [browser_scores(q) if len(q) >= 3 else None])[0] if want
@@ -7629,7 +7657,7 @@ class Handler(BaseHTTPRequestHandler):
             body = {"suggest": sug, "phrases": phrases, "results": shown,
                     "shop": shop, "confident": conf, "card": card,
                     "news": latest, "news_hot": got_news.get("hot", False), "news_more": got_news.get("more", False), "mine": got_news.get("mine") or [], "answer": ans,
-                    "games": games, "standings": table, "no_game": no_game, "espn": espn, "weather": wx, "flights": flights, "ontime": ontime, "place": place, "kinds": kinds,
+                    "games": games, "standings": table, "no_game": no_game, "espn": espn, "weather": wx, "flights": flights, "ontime": ontime, "scripture": passage, "place": place, "kinds": kinds,
                     "ms": ms, "stages": st, "intent": intent, "local": local, "suggest_lead": lead, **sig}
             try:
                 data = json.dumps(body).encode()
@@ -7733,7 +7761,7 @@ def startup_warm() -> bool:
         # cold pages of the big postings files cost the +142-198 s requests of 1.8-5 s on buildbox (wiki 1.8 s, sites 2.0 s: T1, 2026-11-17)
         small_a = [r for r in small if r[2] <= (100 << 20)]
         small_b = [r for r in small if r[2] > (100 << 20)]       # signals.bin, the wiki term dictionary: after the codes when the room is short
-        for envn in ("SEARCH_SE_INDEX", "SEARCH_WIKILINKS", "SEARCH_CARDLINKS", "SEARCH_SITENAV"):      # the add-ons beside the release: the first how-to question read the
+        for envn in ("SEARCH_SE_INDEX", "SEARCH_WIKILINKS", "SEARCH_CARDLINKS", "SEARCH_SITENAV", "SEARCH_SCRIPTURE"):      # the add-ons beside the release: the first how-to question read the
             ap = os.environ.get(envn, "").strip()                                                    # Stack Exchange index cold, 1-1.8 s of waiting (buildbox, 2026-11-18)
             try:
                 asz = os.path.getsize(ap) if ap else 0

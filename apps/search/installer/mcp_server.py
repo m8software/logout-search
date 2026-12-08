@@ -187,6 +187,19 @@ def render(body: dict, limit: int) -> str:
         if ot.get("link"):
             rows.append(f"Source: {ot['link']}")
         out.append("\n".join(rows))
+    sp = body.get("scripture") or {}
+    if sp.get("versions") and sp.get("title"):   # a passage of scripture: the version the card opens on, whole, with its credit
+        v = next((x for x in sp["versions"] if x.get("id") == sp.get("default")), sp["versions"][0])
+        rows = [f"{_one_line(sp['title'])}" + (f" ({_one_line(sp['subtitle'])})" if sp.get("subtitle") else "") + f", {_one_line(v.get('name'))}:"]
+        rows += [f"{_one_line(x.get('n'))} {_one_line(x.get('text'))}" for x in (v.get("verses") or []) if x.get("text")]
+        if (sp.get("more") or {}).get("of"):
+            rows.append(f"(the first {sp['more'].get('shown')} of {sp['more']['of']} verses)")
+        others = [_one_line(x.get("short") or x.get("name")) for x in sp["versions"] if x is not v]
+        if others:
+            rows.append("Also held: " + ", ".join(o for o in others if o))
+        if v.get("credit") or v.get("url"):
+            rows.append("Source: " + " ".join(x for x in (_one_line(v.get("credit")), v.get("url") or "") if x))
+        out.append("\n".join(rows))
     news = [n for n in (body.get("news") or []) if n.get("title") and n.get("url")][:5]
     if news:
         rows = ["Recent news:"]

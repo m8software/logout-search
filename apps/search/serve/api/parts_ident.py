@@ -118,7 +118,9 @@ ContentParts.put = _put
 # setting that is not in NOT_RESULTS, and result_store.py cannot be edited (the stages' reach includes it). So the flags are added to the set here, at
 # run time, by whoever computes a fingerprint: the engine (install() below, called from stage_parts.py) and twin/fp_head.py. Without it, turning the
 # loop on moves the builder's fingerprint (every stored answer becomes "another engine's") and turning it off moves it back: no rollback.
-FP_EXEMPT = ("SEARCH_READSET", "SEARCH_READSET_DEMOTE", "SEARCH_IDENT", "SEARCH_PROVCHECK")
+# SEARCH_SCRIPTURE (2026-12-08) is here for the same reason: the passage card is drawn per request beside the stored answer, and an engine
+# given the scripture file must still read the answers a builder without it stored.
+FP_EXEMPT = ("SEARCH_READSET", "SEARCH_READSET_DEMOTE", "SEARCH_IDENT", "SEARCH_PROVCHECK", "SEARCH_SCRIPTURE")
 
 
 def exempt_flags_from_fingerprint() -> None:
