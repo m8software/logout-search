@@ -21,10 +21,12 @@ COPY release/ /app/release/
 COPY news/ /app/news/
 COPY serve/api/ /app/serve/api/
 COPY installer/ /app/installer/
+# the data update imports trgm from tools/sqlite_lookups (release/update_common.py); without it a container could not apply a daily
+COPY tools/sqlite_lookups/trgm.py /app/tools/sqlite_lookups/trgm.py
 COPY docker/entrypoint.py /app/docker/entrypoint.py
 COPY --from=kern /src/libivf_kern.so /app/serve/api/libivf_kern.so
 # the build fails here when a library is missing or this system's SQLite is too old for the release's place index
-RUN python /app/installer/logout_search.py engine --check-imports \
+RUN PYTHONPATH=/app/serve/api:/app/tools/sqlite_lookups python /app/installer/logout_search.py engine --check-imports \
     && install -d -o 1000 -g 1000 /data
 USER 1000:1000
 # the MCP Registry (registry.modelcontextprotocol.io) checks this label against server.json's name
