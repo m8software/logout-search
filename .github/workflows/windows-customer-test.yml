@@ -164,11 +164,13 @@ jobs:
           # Where Windows broke (v0.4.48: update_apply.py imported fcntl, so no install applied a data update). `_update-apply status`
           # imports update_apply the way an update does and fails on any Unix-only import; the two checks below run the data update
           # and the answers update on the beta channel (the one that sees the newest files) and must finish, up to date or taken.
+          # the pinned release key itself (logout_search.py DATA_PUBKEY): state\release-key.pem is written by the first automatic check, which a
+          # fresh install has not made yet (v0.4.55, 2026-12-10: this step failed on the missing file)
           $exe = "$env:DEST\app\logout-search.exe"
           $data = "$env:DEST\data"
           & $exe _update-apply status $data *>&1 | Tee-Object "$env:LOGS\update-apply-status.txt"
           if ($LASTEXITCODE -ne 0) { Write-Output "::error::the update tool does not even start on Windows (_update-apply status exit $LASTEXITCODE)"; exit 1 }
-          & $exe update --dest $data --source hf:logoutsearch/logout-search --pubkey "$data\state\release-key.pem" --check --channel beta *>&1 | Tee-Object "$env:LOGS\update-check.txt"
+          & $exe update --dest $data --source hf:logoutsearch/logout-search --pubkey ed25519:40502f6841e8644b8f193c10af27e5b148f74297bf6da7067115a60792d138bc --check --channel beta *>&1 | Tee-Object "$env:LOGS\update-check.txt"
           if ($LASTEXITCODE -ne 0) { Write-Output "::error::the data update check failed (exit $LASTEXITCODE)"; exit 1 }
           & $exe lists update --dest $data --channel beta *>&1 | Tee-Object "$env:LOGS\lists-update.txt"
           if ($LASTEXITCODE -ne 0) { Write-Output "::error::the answers update failed (exit $LASTEXITCODE)"; exit 1 }

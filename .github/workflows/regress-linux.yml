@@ -98,9 +98,10 @@ jobs:
       - name: A data update and an answers update, through the built program
         run: |
           # the same three calls the Windows twin makes: the update tool starts, the data update check and the answers update finish
+          set -o pipefail   # tee hid a failing call: the update check was refused on every run and the step passed (v0.4.55, 2026-12-10)
           exe="$LOGOUT_SEARCH_HOME/app/logout-search"; data="$LOGOUT_SEARCH_HOME/data"
           "$exe" _update-apply status "$data" 2>&1 | tee logs/update-apply-status.txt
-          "$exe" update --dest "$data" --source hf:logoutsearch/logout-search --pubkey "$data/state/release-key.pem" --check --channel beta 2>&1 | tee logs/update-check.txt
+          "$exe" update --dest "$data" --source hf:logoutsearch/logout-search --pubkey ed25519:40502f6841e8644b8f193c10af27e5b148f74297bf6da7067115a60792d138bc --check --channel beta 2>&1 | tee logs/update-check.txt
           "$exe" lists update --dest "$data" --channel beta 2>&1 | tee logs/lists-update.txt
       - name: Regression suite
         run: |
