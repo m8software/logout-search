@@ -769,14 +769,67 @@ def purge_dangling_refs(rel_dir: str, rec=None) -> dict:
     return out
 
 
+# The licence line of a file add-files.tsv adds, where its folder's line would say something untrue of it: the fp32 reranker is the fine-tuned
+# model as trained, not the int8 file beside it (Apache-2.0 asks that a changed file says what was changed).
+ADDED_FILE_LICENCES = {"models/rerank-turbo/model.onnx": "Apache-2.0 (jina-reranker-v1-turbo-en, Jina AI; modified: fine-tuned by M8 Software)"}
+
+
 def _licence_for(rel: str, prev_licences: dict[str, str]) -> str:
     if rel in prev_licences:
         return prev_licences[rel]
+    if rel in ADDED_FILE_LICENCES:
+        return ADDED_FILE_LICENCES[rel]
     if rel.startswith("text/wiki/"):
         return prev_licences.get("__text_wiki__", "CC BY-SA 4.0 (Wikipedia text)")
     if rel.startswith("vectors/ivf/"):
         return prev_licences.get("__vectors_ivf__", "Apache-2.0 (nomic-embed-text-v1.5) / CC BY-SA 4.0")
+    if rel.startswith("models/"):            # a model file added beside its folder's others (add-files.tsv) is under the folder's licence
+        d = rel.rsplit("/", 1)[0] + "/"
+        for p in sorted(prev_licences):
+            if p.startswith(d):
+                return prev_licences[p]
     return prev_licences.get("__default__", "CC0-1.0")
+
+
+ADD_FILES_NAME = "add-files.tsv"
+
+
+def read_add_files(state_path: str) -> list:
+    """The optional file add-files.tsv beside the state file: one line per file to add to the next release, `PATH IN THE RELEASE<TAB>SOURCE FILE`.
+    Absent (the normal case): nothing. It exists for a file a release must gain without a new base: the fp32 reranker models/rerank-turbo/model.onnx
+    beside the int8 file (2026-12-09: the program that loads only model.onnx could not start on a release that held only model_int8.onnx).
+    A release that already holds the path is left alone, so the file may stay after its day; later releases carry the file by hard link."""
+    p = os.path.join(os.path.dirname(os.path.abspath(state_path)), ADD_FILES_NAME)
+    if not os.path.isfile(p):
+        return []
+    out = []
+    for line in open(p, encoding="utf-8"):
+        line = line.rstrip("\n")
+        if not line.strip() or line.startswith("#"):
+            continue
+        rel, _, src = line.partition("\t")
+        rel, src = rel.strip(), src.strip()
+        if not rel or not src or rel.startswith("/") or ".." in rel.split("/") or not os.path.isfile(src):
+            raise RuntimeError(f"{p}: bad line {line!r} (PATH IN THE RELEASE<TAB>SOURCE FILE; the source must exist)")
+        out.append((rel, src))
+    return out
+
+
+def add_release_files(rel_dir: str, adds: list) -> list:
+    """Copy each (path, source) of read_add_files into the release folder unless the path is already there. A copy, never a link: the source is
+    another job's file. -> the paths added."""
+    done = []
+    for rel, src in adds:
+        dst = os.path.join(rel_dir, *rel.split("/"))
+        if os.path.exists(dst):
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        tmp = dst + ".adding.lock"            # the manifest never lists a .lock file, so a copy cut short is not shipped
+        shutil.copyfile(src, tmp)
+        os.chmod(tmp, 0o444)
+        os.replace(tmp, dst)
+        done.append(rel)
+    return done
 
 
 def write_release_manifest(rel_dir: str, prev_manifest: dict, release_id: str, sign_key: str | None = None, cache=None) -> tuple[dict, bytes]:
@@ -1129,6 +1182,9 @@ def run_daily(a, _again: bool = False) -> dict:
         ensure_building()
         t_step = time.time()
         cache = uc.HashCache(hash_cache) if hash_cache and os.path.exists(hash_cache) else None
+        added = add_release_files(rel_stage, read_add_files(a.state))
+        if added:
+            log(f"step manifest: added to the release (add-files.tsv): {' '.join(added)}")
         _m, mbody = write_release_manifest(rel_stage, prev_manifest, release_id, a.sign, cache)
         log(f"step manifest hashes: {cache.hits if cache else 0} from the cache, {cache.misses if cache else 'all'} read")
         log(f"step manifest: {round(time.time() - t_step)} s")

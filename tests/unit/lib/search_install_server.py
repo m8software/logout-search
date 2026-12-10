@@ -67,13 +67,14 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         sent = body if cut is None else body[:cut]
+        with lock:      # before the body: once the client has a file its request is in the log (late lines miscounted under load, 2026-12-09)
+            with open(log, "a") as fh:
+                fh.write(f"GET {rel} {start} {len(sent)}\n")
         try:
             self.wfile.write(sent)
             self.wfile.flush()
         except OSError:
             pass
-        with lock:
-            open(log, "a").write(f"GET {rel} {start} {len(sent)}\n")
         if cut is not None:
             self.close_connection = True
             self.connection.close()

@@ -76,19 +76,22 @@ DEFAULTS = {
     },
     "scripture": {
         "title": "Scripture passages (scripture.sqlite)",
-        "description": "The text of the Bible (five English translations, the JPS 1917 Tanakh, Hebrew and Greek), the Quran (Arabic and the "
+        "description": "The text of the Bible (six English translations including the Douay-Rheims, the JPS 1917 Tanakh, Hebrew and Greek), the Quran (Arabic, the "
                        "Clear Quran in English), the Bhagavad Gita (Sanskrit and English), the Dhammapada (Pali and English) and the Baltimore "
                        "Catechism No. 2, for the passage card "
                        "and its choice of version. Built by tools/build_scripture.py.",
-        "licence": ("Public domain, CC0 1.0, CC BY 3.0 and CC BY-ND 4.0, by text (see the notice)", "https://creativecommons.org/licenses/by-nd/4.0/"),
+        "licence": ("Public domain, CC0 1.0, CC BY 3.0, CC BY 4.0 and CC BY-ND 4.0, by text (see the notice)", "https://creativecommons.org/licenses/by-nd/4.0/"),
         "notice": ("Each text is under its own terms. "
                    "Public domain: King James Version, Berean Standard Bible, World English Bible, American Standard Version (1901), "
-                   "Young's Literal Translation, JPS Tanakh (1917), Westminster Leningrad Codex and the Byzantine Greek New Testament, "
+                   "Young's Literal Translation, JPS Tanakh (1917), Westminster Leningrad Codex, the Byzantine Greek New Testament and the "
+                   "Douay-Rheims Bible (American Edition, 1899), "
                    "as published by eBible.org; the Mahasangiti "
                    "Tipitaka Pali text, via SuttaCentral; The Bhagavad-Gita translated by Annie Besant with its Sanskrit text, via "
                    "Wikisource; A Catechism of Christian Doctrine No. 2 (1885), via Project Gutenberg. "
                    "Changes to these: paragraph signs, the square brackets round supplied words and inline verse numbers removed; "
-                   "the Hebrew text filed under the English chapter and verse. "
+                   "the Hebrew, Greek and Douay-Rheims texts filed under the English chapter and verse. "
+                   "Versification data: STEPBible.org, Tyndale House Cambridge, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; "
+                   "STEPBible.github.io/STEPBible-Data), reduced to a Douay-Rheims to KJV verse table. "
                    "CC0 1.0: the Dhammapada translated by Bhikkhu Sujato (SuttaCentral). "
                    "Clear Quran: Translation by Talal Itani, ClearQuran.com (https://clearquran.com), CC BY-ND 4.0 with the "
                    "translator's added permission to reformat and to use commercially; the wording is unchanged. "

@@ -257,10 +257,23 @@ def restart_loop_guard(data: str) -> str | None:
 
 def start(a) -> None:
     base = os.path.abspath(a.dest)
-    if restart_loop_guard(base) == "restart":
-        say("the update's engine would not start four times: starting again with the previous version")
-        sys.exit(EXIT_RESTART)
-    env = install.engine_env(base, a.port)
+    if a.print_env:                                      # asks only "can this program start on this data": counts no start (autoupdate.program_update asks a new program this before it is put in place)
+        env = install.engine_env(base, a.port)
+    else:
+        if restart_loop_guard(base) == "restart":
+            say("the update's engine would not start four times: starting again with the previous version")
+            sys.exit(EXIT_RESTART)
+        try:
+            env = install.engine_env(base, a.port)
+        except install.InstallError as e:
+            # this program cannot start on the release installed now (a file it needs came with a newer release): one update
+            # check before giving up, data first. Without it the updater below never ran and the box stayed down (v0.4.54).
+            say(f"REFUSED: {e}")
+            say("looking for a data update that this program can start on")
+            if rescue_update(base, first_refusal=True) == "restart":
+                say("updated: starting again with the new version")
+                sys.exit(EXIT_RESTART)
+            raise
     if a.print_env:
         print(install.format_env(env, a.format or ("cmd" if PLATFORM == "win32" else "posix")))
         return
@@ -374,12 +387,12 @@ def verify_update(data: str, port: int, state: str, has_se: bool, alive) -> str 
         return None
 
 
-def rescue_update(data: str):
+def rescue_update(data: str, first_refusal: bool = False):
     """The engine stopped before it was ready: one update check (at most hourly). Never raises."""
     try:
         import autoupdate as au
         ctx = updater_context(data)
-        return au.rescue(data, ctx[1]) if ctx else None
+        return au.rescue(data, ctx[1], first_refusal=first_refusal) if ctx else None
     except Exception as e:  # noqa: BLE001 - the updater must never be why the engine does not run
         say(f"update check failed: {type(e).__name__}: {e}")
         return None

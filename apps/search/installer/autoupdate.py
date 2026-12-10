@@ -59,6 +59,7 @@ REPO = "m8software/logout-search"
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 UA = "logout-search-updater"
 EXIT_RESTART = 75                       # EX_TEMPFAIL: systemd's Restart=on-failure, launchd's KeepAlive and the tray restart it
+EXIT_REFUSED = 2                        # logout_search's exit for install.InstallError (`REFUSED: ...` on stderr)
 DAY = 86400
 CHECK_HOURS = (3, 5)                    # the window a daily check prefers, local time (at_hour in the state moves it)
 OVERDUE_S = 36 * 3600                   # a computer that was off in the window checks at the next start after this
@@ -183,9 +184,24 @@ def failed_list(s: dict, kind: str) -> list:
     return [str(x) for x in v] if isinstance(v, list) else []
 
 
-def mark_failed(s: dict, kind: str, ident: str) -> None:
+def mark_failed(s: dict, kind: str, ident: str, on_data: str | None = None) -> None:
+    """on_data (a program): the data release it failed on. A program is kept away only while that release is installed."""
     f = s.setdefault("failed", {})
     f[kind] = sorted(set(failed_list(s, kind)) | {str(ident)})[-20:]
+    if kind == "program" and on_data:
+        on = s.setdefault("failed_on_data", {})
+        on[str(ident)] = "" if str(ident) in on else str(on_data)      # a second failure: for good (one more try, not one a day)
+        for k in [k for k in on if k not in f[kind]]:
+            del on[k]
+
+
+def program_skip(s: dict, release) -> list:
+    """The program versions not to try now: those that failed their self-test here, except one that failed on ANOTHER data
+    release than the one installed now. On Windows a program can fail only because its data was not here yet (it cannot be asked
+    beforehand: the setup program swaps it; revert records the release on win32 only); once the data has moved it gets ONE more try (a second failure is for good). A version with no record of the
+    release it failed on stays away for good, as before."""
+    on = s.get("failed_on_data") if isinstance(s.get("failed_on_data"), dict) else {}
+    return [v for v in failed_list(s, "program") if not (release and on.get(v) and on[v] != release)]
 
 
 def base_of(data: str) -> str:
@@ -225,9 +241,13 @@ def download(url: str, dest: str, sha256: str, opener=None) -> None:
 
 # ================================================================================================ the program
 def program_update(base: str, platform: str, mine: str, app_dir: str, rel: dict, opener=None, runner=subprocess.run,
-                   skip=()) -> dict:
+                   skip=(), data: str | None = None) -> dict:
     """{"action": "none"|"restart"|"handed-over", ...}. app_dir: the folder this program runs from. skip: versions that failed
-    their self-test here. The folder it replaces stays as BASE/app.old until the new program passes its self-test (verify)."""
+    their self-test here. The folder it replaces stays as BASE/app.old until the new program passes its self-test (verify).
+    data: the data folder; given, the new program is asked BEFORE the swap whether it can start the engine on the release
+    installed now (`start --print-env`, which builds the engine's settings and starts nothing). One that refuses is not put in
+    place and not marked failed: {"action": "none", "waits_for_data": True}, tried again at the next check (v0.4.54, 2026-12-08:
+    it loaded a reranker file the published release did not hold)."""
     shutil.rmtree(os.path.join(base, "app.bad"), ignore_errors=True)             # a rolled-back program's folder, left for this
     if parse_version(mine) is None:
         return {"action": "none", "why": f"version {mine!r} is not a release build: it does not update itself"}
@@ -281,6 +301,14 @@ def program_update(base: str, platform: str, mine: str, app_dir: str, rel: dict,
     if r.returncode or got != new_version:
         shutil.rmtree(new, ignore_errors=True)
         raise RuntimeError(f"the new program did not start here (exit {r.returncode}, version {got!r}): kept {mine}")
+    if data:
+        c = runner([exe, "start", "--dest", data, "--print-env"], capture_output=True, text=True, timeout=300)
+        refused = [ln for ln in (getattr(c, "stderr", "") or "").splitlines() if "REFUSED" in ln]
+        if c.returncode == EXIT_REFUSED and refused:
+            shutil.rmtree(new, ignore_errors=True)
+            shutil.rmtree(dl, ignore_errors=True)
+            return {"action": "none", "version": mine, "latest": rel["version"], "waits_for_data": True,
+                    "why": f"{rel['version']} cannot start on the data installed now: it waits for the data update ({refused[-1].strip()[:200]})"}
     old = app + ".old"
     shutil.rmtree(old, ignore_errors=True)
     os.replace(app, old)                                   # kept: the self-test's way back (verify removes it once it passes)
@@ -529,7 +557,8 @@ def revert(data: str, s: dict, v: dict, why: str, *, platform: str, program: lis
            current=current_release) -> str | None:
     """Go back after a failed test and record it. -> "restart" | "handed-over" | None (nothing to go back to)."""
     base, kind, to, frm = base_of(data), v.get("kind"), v.get("to"), v.get("from")
-    mark_failed(s, kind, to)
+    # win32 only: elsewhere the new program was asked before the swap (program_update), so a failure there is its own
+    mark_failed(s, kind, to, on_data=current(data) if kind == "program" and platform == "win32" else None)
     s["rollback"] = {"kind": kind, "from": frm, "to": to, "why": why[:400], "result": "going back", "at": int(time.time())}
     save(data, s)                                          # before anything that can end this process (the Windows hand-over closes it)
     act, how = None, ""
@@ -661,7 +690,7 @@ def heal(data: str, s: dict) -> None:
 def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, program: list, source: str, pubkey: str,
           fetch=None, opener=None, runner=subprocess.run, now=None, port: int | None = None, has_se: bool = False,
           selftest_run=None, wait=wait_inbox) -> str | None:
-    """Program first, then data. -> None, "restart" (the caller stops the engine and exits EXIT_RESTART) or
+    """Data first, then the program (see step 4). -> None, "restart" (the caller stops the engine and exits EXIT_RESTART) or
     "handed-over" (Windows: the setup program takes over and closes this program). port: the running engine's, for the
     in-place test of a new answers file."""
     s = load(data)
@@ -696,61 +725,66 @@ def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, progr
     if heal_wanted(data, s):
         heal(data, s)
         result.append("answers switched off for a slow take-in: fetched again")
+    # 4. the data BEFORE the program (2026-12-09): a program may need a file only a newer release holds, and one that cannot
+    #    start the engine never reaches this check again. A release that needs a newer program says so itself (needs_program)
+    #    and is refused by the old one: the program below then goes first, and the data follows at the next check.
     try:
-        p = program_update(base, platform, mine, app_dir, latest_release(fetch, ch), opener, runner, skip=failed_list(s, "program"))
-        s["program"] = p
-        if p["action"] != "none":
-            result.append(f"program {mine} -> {p['version']}")
-            act = p["action"]
-            begin_verify(s, "program", mine, p["version"], **({"setup": p["setup"]} if p.get("setup") else {}))
-    except Exception as e:  # noqa: BLE001 - an update that fails leaves everything as it was
-        s["program"] = {"action": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
-        result.append("program check failed")
-    if act is None:                                        # a new program restarts first; the data waits for the next check
-        try:
-            before = current_release(data)
-            d = data_update(data, program, source, pubkey, platform, runner, channel=ch, skip=failed_list(s, "data"))
-            s["data"] = d
-            if d["action"] == "restart":
-                result.append(f"data -> {d.get('release')}")
-                act = act or "restart"
+        before = current_release(data)
+        d = data_update(data, program, source, pubkey, platform, runner, channel=ch, skip=failed_list(s, "data"))
+        s["data"] = d
+        if d["action"] == "restart":
+            result.append(f"data -> {d.get('release')}")
+            act = act or "restart"
+            if (s.get("verify") or {}).get("kind") != "program":   # a program under test (it refused the old release and this check fetched the new one) keeps its own test
                 begin_verify(s, "data", before, d.get("release"))
+            s["followup"] = True                       # the program is looked at once this release has started and passed its test
+    except Exception as e:  # noqa: BLE001
+        s["data"] = {"action": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
+        result.append("data update failed")
+    if s.get("addons", True) is not False:            # "addons": false in the state file: none installed for you
+        try:
+            a = addons_update(data, program, source, pubkey, platform, runner)
+            s["addon_result"] = a
+            if a["action"] == "restart":
+                result.append("add-ons " + ", ".join(a["installed"]))
+                act = act or "restart"
+                if not s.get("verify"):                # a data release's test covers the add-ons it restarts with
+                    begin_verify(s, "addons", None, ",".join(a["installed"]), names=a["installed"])
         except Exception as e:  # noqa: BLE001
-            s["data"] = {"action": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
-            result.append("data update failed")
-        if s.get("addons", True) is not False:            # "addons": false in the state file: none installed for you
-            try:
-                a = addons_update(data, program, source, pubkey, platform, runner)
-                s["addon_result"] = a
-                if a["action"] == "restart":
-                    result.append("add-ons " + ", ".join(a["installed"]))
+            s["addon_result"] = {"action": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
+            result.append("add-on update failed")
+        try:
+            li = lists_update(data, program, source, platform, runner, channel=ch, skip=failed_list(s, "lists"))
+            s["lists_result"] = li
+            if li.get("lists") == "skipped":           # answers not taken in is an error, never "up to date"
+                result.append(f"ERROR lists skipped: {li.get('why')}"[:200])
+            if li.get("lists") == "fetched":
+                result.append(f"lists {li.get('version')}")
+                if li.get("was_quarantined"):          # the engine runs with the answers off: it starts again to take them
                     act = act or "restart"
-                    if not s.get("verify"):                # a data release's test covers the add-ons it restarts with
-                        begin_verify(s, "addons", None, ",".join(a["installed"]), names=a["installed"])
-            except Exception as e:  # noqa: BLE001
-                s["addon_result"] = {"action": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
-                result.append("add-on update failed")
-            try:
-                li = lists_update(data, program, source, platform, runner, channel=ch, skip=failed_list(s, "lists"))
-                s["lists_result"] = li
-                if li.get("lists") == "skipped":           # answers not taken in is an error, never "up to date"
-                    result.append(f"ERROR lists skipped: {li.get('why')}"[:200])
-                if li.get("lists") == "fetched":
-                    result.append(f"lists {li.get('version')}")
-                    if li.get("was_quarantined"):          # the engine runs with the answers off: it starts again to take them
-                        act = act or "restart"
-                        if not s.get("verify"):
-                            begin_verify(s, "lists", None, li.get("version"))
-                    elif port and act is None:
-                        save(data, s)                      # the test takes minutes: what happened so far is on record
-                        back = lists_verify(data, s, li.get("version"), port=port, platform=platform, program=program, has_se=has_se,
-                                            run=selftest_run, wait=wait, runner=runner)
-                        if back:
-                            result.append(f"lists {li.get('version')} failed its self-test: switched off")
-                            act = back
-            except Exception as e:  # noqa: BLE001
-                s["lists_result"] = {"lists": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
-                result.append("lists update failed")
+                    if not s.get("verify"):
+                        begin_verify(s, "lists", None, li.get("version"))
+                elif port and act is None:
+                    save(data, s)                      # the test takes minutes: what happened so far is on record
+                    back = lists_verify(data, s, li.get("version"), port=port, platform=platform, program=program, has_se=has_se,
+                                        run=selftest_run, wait=wait, runner=runner)
+                    if back:
+                        result.append(f"lists {li.get('version')} failed its self-test: switched off")
+                        act = back
+        except Exception as e:  # noqa: BLE001
+            s["lists_result"] = {"lists": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
+            result.append("lists update failed")
+    if act is None:
+        try:
+            p = program_update(base, platform, mine, app_dir, latest_release(fetch, ch), opener, runner, skip=program_skip(s, current_release(data)), data=data)
+            s["program"] = p
+            if p["action"] != "none":
+                result.append(f"program {mine} -> {p['version']}")
+                act = p["action"]
+                begin_verify(s, "program", mine, p["version"], **({"setup": p["setup"]} if p.get("setup") else {}))
+        except Exception as e:  # noqa: BLE001 - an update that fails leaves everything as it was
+            s["program"] = {"action": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
+            result.append("program check failed")
     s["last_result"] = "; ".join(result) or "up to date"
     save(data, s)
     try:
@@ -822,12 +856,17 @@ def out(text: str) -> None:
 RESCUE_EVERY_S = 3600                                      # a crashing engine is restarted every few seconds: check hourly
 
 
-def rescue(data: str, run_check, now=None) -> str | None:
+def rescue(data: str, run_check, now=None, first_refusal: bool = False) -> str | None:
     """The engine stopped before it was ready (a release whose engine cannot start here): one check, at most hourly,
-    so a broken release can still be replaced by the next one. -> what check() returned, or None."""
+    so a broken release can still be replaced by the next one. -> what check() returned, or None.
+    first_refusal: this program refused the installed release (it never started the engine). The FIRST start of a program
+    under test is let through the hourly limit: the check that put the program in place was minutes ago, and without this
+    a Windows box (whose new program cannot be asked beforehand) went straight to four refusals and back."""
     s = load(data)
     now = now or time.time()
-    if not enabled(s) or (now - float(s.get("last_check") or 0) < RESCUE_EVERY_S and not s.get("requested")):
+    v = s.get("verify") if isinstance(s.get("verify"), dict) else {}
+    first = first_refusal and v.get("kind") == "program" and int(v.get("starts") or 0) <= 1
+    if not enabled(s) or (now - float(s.get("last_check") or 0) < RESCUE_EVERY_S and not s.get("requested") and not first):
         return None
     with Lock(data) as held:
         if held is None:

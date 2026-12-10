@@ -2092,6 +2092,26 @@ def _move_lists_parts(base: str, frm: str, to: str) -> None:
         pass
 
 
+def manifest_missing(m: dict) -> list:
+    """The files engine_env (below) demands of a release, that this manifest does not list: [] = this program can start the
+    engine on that release. The same rules as engine_env, read from a manifest alone, so a program can be checked against
+    the PUBLISHED releases before it is tagged (utility/search-release/data-fit.py; v0.4.54 was tagged while every published
+    release held only model_int8.onnx). Keep the two in step: tests/unit/test-search-data-fit.sh runs both on one release."""
+    listed = {f.get("path") for f in m.get("files") or [] if isinstance(f, dict)}
+    eng = m.get("engine") or {}
+    need = []
+    rr = (eng.get("reranker") or {}).get("cpu")
+    if rr:
+        need += [f"{rr}/tokenizer.json", f"{rr}/model.onnx"]
+    km = eng.get("kinds_model")
+    if km:
+        need += [f"{km}/model.onnx", f"{km}/tokenizer.json"]
+    rk = (eng.get("ranker") or {}).get("file")
+    if rk:
+        need.append(rk)
+    return [n for n in need if n not in listed]
+
+
 def engine_env(base: str, port: int = 8090, release_dir: str | None = None) -> dict:
     """The environment search_api.py needs to answer from BASE/current (names read from search_api.py, not guessed).
     release_dir: a release folder of its own instead of the `current` pointer (prepare_release runs before the pointer moves)."""

@@ -125,6 +125,7 @@ docker run -d --name search-rtc-dev --network host --restart unless-stopped -v \
   -v ${TWIN_SHARED}:/twin:ro -e WARM_EXTRA_LIST=/twin/list.txt \
   -v /mnt/nas/logout/search/sitenav:/sitenav:ro -e SEARCH_SITENAV=/sitenav/sitenav.jsonl \
   -v /mnt/nas/logout/search/cardlinks:/cardlinks:ro -e SEARCH_CARDLINKS=/cardlinks/cardlinks.sqlite \
+  -v /mnt/nas/logout/search/scripture:/scripture:ro -e SEARCH_SCRIPTURE=/scripture/scripture.sqlite \
   -v /mnt/nas/logout/search/wikilinks:/wikilinks:ro \
   -v /mnt/nas/logout/search/se:/se:ro \
   -v /mnt/nas/logout/search/ce-st3-fp32:/ce:ro \
@@ -144,6 +145,7 @@ exec docker run --rm -i --network container:search-api \${rel:+-v "\$rel:/rel:ro
   -v /mnt/nas/logout/search/bench/jobs/rtc/state:/state -v ${NEWS_STORE}:/news \
   -v /mnt/nas/logout/search/sitenav:/sitenav:ro -e SEARCH_SITENAV=/sitenav/sitenav.jsonl \
   -v /mnt/nas/logout/search/cardlinks:/cardlinks:ro -e SEARCH_CARDLINKS=/cardlinks/cardlinks.sqlite \
+  -v /mnt/nas/logout/search/scripture:/scripture:ro -e SEARCH_SCRIPTURE=/scripture/scripture.sqlite \
   -v /mnt/nas/logout/search/wikilinks:/wikilinks:ro \
   -v /mnt/nas/logout/search/se:/se:ro \
   -v /mnt/nas/logout/search/ce-st3-fp32:/ce:ro \

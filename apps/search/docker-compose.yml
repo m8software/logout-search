@@ -82,7 +82,7 @@ services:
     image: logout/search-api:1
     container_name: search-api
     labels:
-      - "autoheal=true"
+      - "autoheal.monitor.enable=true"
     profiles: ["serve"]
     restart: unless-stopped
     # Release rc5, no database (owner 2026-10-08: "indexhost to match production"). The engine answers from
@@ -144,6 +144,7 @@ services:
       SEARCH_STORE: /store/results.sqlite
       SEARCH_SITENAV: /sitenav/sitenav.jsonl    # the card's site tree (tools/site-nav.py, 2026-11-05)
       SEARCH_CARDLINKS: /cardlinks/cardlinks.sqlite   # Wikidata's links per topic for the card (tools/card-links.py, 2026-11-06)
+      SEARCH_SCRIPTURE: /scripture/scripture.sqlite   # passages of scripture for the card (tools/build_scripture.py, 2026-12-08); no file = no card
       SEARCH_CURATED: "1"                     # curated lists for the warmed names, from the inbox (tools/curated-build.py, 2026-11-06)
       # 2026-11-14 (owner: "rc15. newest engine"): the result settings public runs with, so this engine answers as public does
       # (was JDLWC: the card article's own links and citations; stored answers keep W and C, twin/ship.conf BUILD_BREADTH)
@@ -171,6 +172,7 @@ services:
       - ./result-store:/store
       - /mnt/nas/logout/search/sitenav:/sitenav:ro
       - /mnt/nas/logout/search/cardlinks:/cardlinks:ro
+      - /mnt/nas/logout/search/scripture:/scripture:ro
       - /mnt/nas/logout/search/wikilinks:/wikilinks:ro
       - /mnt/nas/logout/search/se:/se:ro
       - /mnt/nas/logout/search/ce-st3-fp32:/ce:ro

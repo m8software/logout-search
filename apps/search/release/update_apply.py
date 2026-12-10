@@ -349,15 +349,17 @@ class _SqliteWorkers:
 
     def __init__(self, n: int):
         self.pool = ThreadPoolExecutor(max_workers=n)
-        self.procs, self.lock = [], threading.Lock()
+        self.procs, self.lock, self.stopped = [], threading.Lock(), False
 
     def submit(self, args: tuple):
         return self.pool.submit(self._run, args)
 
     def _run(self, args: tuple) -> dict:
-        p = subprocess.Popen(self_cmd() + ["_sqlite-op"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             **({} if os.name == "nt" else {"preexec_fn": _pdeathsig}), text=True)   # Windows has no preexec_fn (buildbox, 2026-11-23)
-        with self.lock:
+        with self.lock:      # start under the lock: stop() must never miss a worker that starts while it runs (left .staging-*, 2026-12-09 sweep)
+            if self.stopped:
+                raise uc.UpdateError(f"{args[4]['path']}: not started, the apply is stopping")
+            p = subprocess.Popen(self_cmd() + ["_sqlite-op"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 **({} if os.name == "nt" else {"preexec_fn": _pdeathsig}), text=True)   # Windows has no preexec_fn (buildbox, 2026-11-23)
             self.procs.append(p)
         out, _ = p.communicate(json.dumps(args))
         try:
@@ -372,6 +374,7 @@ class _SqliteWorkers:
         """Stop every worker for good before the staging folder is removed."""
         self.pool.shutdown(wait=False, cancel_futures=True)
         with self.lock:
+            self.stopped = True
             procs = list(self.procs)
         for pr in procs:
             try:
@@ -380,6 +383,7 @@ class _SqliteWorkers:
                 pass
         for pr in procs:
             pr.wait()
+        self.pool.shutdown(wait=True)
 
 
 FAKE_FREE = os.environ.get("LOGOUT_UPDATE_FAKE_FREE_BYTES", "")      # test hook: pretend the disk has this much room

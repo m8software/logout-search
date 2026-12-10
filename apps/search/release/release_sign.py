@@ -61,6 +61,14 @@ DAILY_CHANGES = {"release", "created", "files", "total_bytes", "transport"}
 # measured before a weekly had ever been applied, so the first one (w20261205) was refused and no daily could be published after it.
 DAILY_MUTABLE_PREFIXES = ["text/wiki/", "text/sites/", "text/typo/", "vectors/ivf/", "vectors/pages-ivf/"]
 DAILY_MUTABLE_FILES = ["registry.sqlite", "lookup.sqlite", "facts.sqlite", "pictures.sqlite", "signals.bin"]
+# A file a daily release may ADD to the release it continues, and only as these very bytes: path -> sha256. Never a change to a file
+# the full release holds, never a removal, never another file. Each daily is compared with the FULL release in front of its -w<day>,
+# so an entry is needed for as long as dailies continue a full release without the file; the next full release holds it and the entry goes.
+# models/rerank-turbo/model.onnx (owner 2026-12-09): the fp32 reranker. The program loads only this file since and every published
+# release held only model_int8.onnx, so no install could take a newer program (v0.4.54's install tests failed for it). The bytes are
+# indexhost's ce-st3-fp32/model.onnx, the model every engine and builder already runs (docs/internal/reranker-determinism.md).
+# signer.json can override it ("daily_added_files": {} turns it off).
+DAILY_ADDED_FILES = {"models/rerank-turbo/model.onnx": "d6a75115df7897eeddab1ed8c4ad0977b31802a8ac75a9685623488227b1e6e9"}
 
 
 class SignerError(Exception):
@@ -284,7 +292,8 @@ class Signer:
         raise SignerError(f"unknown kind {kind!r}")
 
     def _check_daily(self, new: dict, old: dict) -> None:
-        """A daily release changes the daily's own text, vector and table files and nothing else of the release it continues."""
+        """A daily release changes the daily's own text, vector and table files and nothing else of the release it continues,
+        except that it may add a file DAILY_ADDED_FILES pins to its bytes."""
         pre = tuple(self.cfg.get("daily_mutable_prefixes", DAILY_MUTABLE_PREFIXES))
         names = set(self.cfg.get("daily_mutable_files", DAILY_MUTABLE_FILES))
         for k in (set(new) | set(old)) - DAILY_CHANGES:
@@ -295,6 +304,9 @@ class Signer:
             a, b = fixed(new), fixed(old)
         except (KeyError, TypeError):
             raise SignerError("a daily release's files are not {path, ...} entries")
+        added = self.cfg.get("daily_added_files", DAILY_ADDED_FILES)
+        for p in [p for p in a if p not in b and isinstance(added, dict) and added.get(p) and a[p].get("sha256") == added[p]]:
+            del a[p]                                         # an addition pinned to its bytes (DAILY_ADDED_FILES)
         if a != b:
             bad = sorted(p for p in set(a) | set(b) if a.get(p) != b.get(p))[:3]
             raise SignerError(f"a daily release changes files outside {list(pre) + sorted(names)}: {bad}")

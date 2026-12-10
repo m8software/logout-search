@@ -17,7 +17,10 @@ Rules (the house rules of almanac.py and airport_status.py):
   - numbering: the Bible is addressed by the English (King James) chapter and verse. The Hebrew text counts some
     chapters and most psalm headings differently ("Psalm 51:1" is 51:3 there); the file maps one to the other, each
     verse carries the number its own version prints, and a search by a Hebrew book name ("tehillim 51:3") or with
-    "tanakh" / "jps" / "hebrew" is read in the Hebrew numbering.
+    "tanakh" / "jps" / "hebrew" is read in the Hebrew numbering. The Douay-Rheims numbers the psalms (and a few other
+    chapters) after the Vulgate ("Psalm 22" there is the King James's 23): it sits in the King James's place, each verse
+    with the number it prints, and a search that names it ("psalm 22 douay") is read in the Douay numbering. A chapter
+    the file could not line up with certainty has no Douay.
 
 Standard library only; fetches nothing.
 """
@@ -149,13 +152,16 @@ VERSION_WORDS = {
     "bible": {"kjv": "kjv", "king james": "kjv", "king james version": "kjv", "authorized version": "kjv", "web": "web",
               "world english bible": "web", "asv": "asv", "american standard version": "asv", "bsb": "bsb", "berean": "bsb",
               "berean standard bible": "bsb", "ylt": "ylt", "youngs literal": "ylt", "young's literal": "ylt", "jps": "jps",
-              "jps 1917": "jps", "hebrew": "wlc", "in hebrew": "wlc", "wlc": "wlc", "greek": "byz", "in greek": "byz"},
+              "jps 1917": "jps", "hebrew": "wlc", "in hebrew": "wlc", "wlc": "wlc", "greek": "byz", "in greek": "byz",
+              "douay": "dra", "douay rheims": "dra", "douay-rheims": "dra", "douay rheims bible": "dra", "douay-rheims bible": "dra",
+              "douay bible": "dra", "dra": "dra", "drb": "dra"},
     "quran": {"arabic": "ar", "in arabic": "ar", "english": "itani", "in english": "itani", "clear quran": "itani", "itani": "itani"},
     "gita": {"sanskrit": "sa", "in sanskrit": "sa", "english": "besant", "in english": "besant", "besant": "besant"},
     "dhp": {"pali": "pli", "in pali": "pli", "english": "sujato", "sujato": "sujato"},
     "baltimore": {},
 }
 HEBREW_VERSIONS = frozenset(("jps", "wlc"))              # naming one reads the search in the Hebrew numbering
+DOUAY = "dra"                                            # naming it reads the search in the Douay numbering
 _SAYS_BIBLE = ("bible verse", "bible", "scripture", "verse")
 _SAYS_HEBREW = ("tanakh", "tanach", "torah", "hebrew bible")
 
@@ -241,6 +247,8 @@ def _parse_bible(q: str):
         c, a = 1, c
     if a is None and not ((code in SAFE_CHAPTER and whole_name) or by_hebrew or says or says_hebrew or version or wordy):
         return None                                              # "mark 1", "job 3", "numbers 5", "ps 5": not asked for as scripture
+    if version == DOUAY and code in ("1KI", "2KI"):               # the Douay's 1 and 2 Kings are the King James's 1 and 2 Samuel: no card for either
+        return None
     hebrew = bool(by_hebrew or says_hebrew or version in HEBREW_VERSIONS)
     if hebrew and book > OT_BOOKS:
         if by_hebrew or says_hebrew:
@@ -249,7 +257,7 @@ def _parse_bible(q: str):
     if says_hebrew == "torah" and book > TORAH_BOOKS:           # the Torah is the five books
         return None
     return {"work": "bible", "book": book, "chapter": c, "first": a, "last": b if b is not None else a, "version": version,
-            "hebrew": hebrew}
+            "hebrew": hebrew, "douay": version == DOUAY and not hebrew}
 
 
 def _parse_quran(q: str):
@@ -335,6 +343,7 @@ class Store:
     versions(id, work, name, short, lang, dir, rank, licence, credit, url)
     chapters(version, book, chapter, first, last, data)   data = zlib(JSON [[n, text] | [n, text, label], ...])
     hebmap(book, hchapter, hverse, chapter, verse)        the Hebrew numbering -> the English, where they differ
+    vermap(version, book, vchapter, vverse, chapter, verse)  another version's own numbering -> the English (Greek, from data version 2)
     """
 
     def __init__(self, path: str):
@@ -345,6 +354,10 @@ class Store:
             raise RuntimeError(f"{path}: not a scripture file of format {FORMAT}")
         left = db.execute("SELECT value FROM meta WHERE key = 'hebrew_left_out'").fetchone()
         self.hebrew_left_out = frozenset(tuple(x) for x in json.loads(left[0])) if left else frozenset()
+        # data version 2 (vermap, dra_left_out): a file of data version 1 has neither, and answers as before
+        self._vermap = db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vermap'").fetchone() is not None
+        dleft = db.execute("SELECT value FROM meta WHERE key = 'dra_left_out'").fetchone()
+        self.dra_left_out = frozenset(tuple(x) for x in json.loads(dleft[0])) if dleft else frozenset()
         self._versions: dict = {}
         for row in db.execute("SELECT id, work, name, short, lang, dir, licence, credit, url FROM versions ORDER BY work, rank"):
             self._versions.setdefault(row[1], []).append(dict(zip(("id", "work", "name", "short", "lang", "dir", "licence", "credit", "url"), row)))
@@ -383,6 +396,14 @@ class Store:
 
     def from_hebrew(self, book: int, chapter: int, verse: int) -> tuple[int, int]:
         r = self.db.execute("SELECT chapter, verse FROM hebmap WHERE book = ? AND hchapter = ? AND hverse = ?", (book, chapter, verse)).fetchone()
+        return (r[0], r[1]) if r else (chapter, verse)
+
+    def from_douay(self, book: int, chapter: int, verse: int) -> tuple[int, int]:
+        """A Douay-Rheims chapter and verse -> the King James's (where the file lined the Douay up: the same when they agree)."""
+        if not self._vermap:
+            return (chapter, verse)
+        r = self.db.execute("SELECT chapter, verse FROM vermap WHERE version = 'dra' AND book = ? AND vchapter = ? AND vverse = ?",
+                            (book, chapter, verse)).fetchone()
         return (r[0], r[1]) if r else (chapter, verse)
 
     def to_hebrew_first(self, book: int, chapter: int) -> bool:
@@ -452,6 +473,21 @@ def answer(q: str, store: Store | None) -> dict | None:
         if c2 != c1:                                             # a passage across the English chapter break: to its end
             last = 999
         chapter = c1
+    douay = bool(p.get("douay"))
+    moved = False
+    if douay:                                                    # the Douay-Rheims numbering -> the English chapter and verse
+        if (book, chapter) in store.dra_left_out:
+            return None                                          # a chapter whose Douay verses the file could not line up
+        c1, _v = store.from_douay(book, chapter, 1 if whole else first)
+        if whole:
+            moved = c1 != chapter
+        else:
+            c1, first = store.from_douay(book, chapter, first)
+            c2, last = store.from_douay(book, chapter, last)
+            if c2 != c1:
+                last = 999
+            moved = (c1, first) != (chapter, typed[0])
+        chapter = c1
     flat = chapter is None
     got = []
     for v in versions:
@@ -489,7 +525,7 @@ def answer(q: str, store: Store | None) -> dict | None:
     if p.get("hebrew"):                                          # the Hebrew versions lead the list
         out.sort(key=lambda v: v["id"] not in HEBREW_VERSIONS)
     shown_last = min(last, max(int(_n) for _n in [first] + [r[0] for _v, rows in got for r in rows if first <= r[0] <= last]))
-    if p.get("hebrew") and not whole:
+    if (p.get("hebrew") or douay) and not whole:
         t_first, t_last = typed
     else:
         t_first, t_last = first, shown_last
@@ -498,8 +534,11 @@ def answer(q: str, store: Store | None) -> dict | None:
             "default": default, "versions": out}
     if p.get("hebrew"):
         card["numbering"] = "hebrew"
-    elif work == "bible" and book <= OT_BOOKS and store.to_hebrew_first(book, chapter):
-        card["numbering"] = "english"                            # the Hebrew versions print their own verse numbers here
+    elif douay and (moved or any(len(r) > 2 and r[2] for _v, rows in got if _v["id"] == DOUAY for r in rows if first <= r[0] <= last)):
+        card["numbering"] = "douay"                              # the numbers typed are the Douay's, and the other versions print theirs
+    elif work == "bible" and ((book <= OT_BOOKS and store.to_hebrew_first(book, chapter))
+                              or any(len(r) > 2 and r[2] for _v, rows in got for r in rows if first <= r[0] <= last)):
+        card["numbering"] = "english"                            # a version (Hebrew, Greek ...) prints its own verse numbers here
     if of is not None:
         card["more"] = {"shown": MAX_VERSES, "of": of}
     return card

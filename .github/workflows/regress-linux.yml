@@ -80,7 +80,15 @@ jobs:
           echo "setup started, pid $!"
       - name: Wait for the engine (the download and the first start take a while)
         run: |
-          for i in $(seq 1 720); do curl -fs http://127.0.0.1:8090/readyz >/dev/null 2>&1 && break; sleep 10; done
+          # v0.4.54 (2026-12-08): the engine refused to start and this step waited its whole two hours. Once setup has exited
+          # without a ready engine, 15 more minutes are enough to tell a slow start from one that will never come.
+          gone=0
+          for i in $(seq 1 720); do
+            curl -fs http://127.0.0.1:8090/readyz >/dev/null 2>&1 && break
+            if pgrep -f "logout-search setup" >/dev/null; then gone=0; else gone=$((gone+1)); fi
+            [ "$gone" -ge 90 ] && { echo "::error::setup exited 15 minutes ago and the engine does not answer (logs/engine.log)"; break; }
+            sleep 10
+          done
           # setup itself finishes later: it takes the answers file in before it says done (v0.4.39+); the suite tests the
           # finished install, as a customer would use it, so it waits for setup to exit (up to 30 more minutes)
           for i in $(seq 1 180); do pgrep -f "logout-search setup" >/dev/null || break; sleep 10; done
@@ -121,6 +129,13 @@ jobs:
         if: always()
         run: |
           { echo "## regress-linux $TAG"; echo '```'; tail -40 logs/regress.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect the engine log into the logs folder
+        if: always()
+        run: |
+          mkdir -p logs
+          f="$LOGOUT_SEARCH_HOME/data/state/engine.log"
+          if [ -f "$f" ]; then tail -c 2000000 "$f" > logs/engine.log; else echo "no engine log at $f" > logs/engine.log; fi
+          journalctl --user -u logout-search.service --no-pager -n 300 > logs/engine-service.txt 2>&1 || true
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

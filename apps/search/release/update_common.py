@@ -942,6 +942,8 @@ def sqlite_patch(path: str, rows, role: str, registry_path: str = None, label: s
         raise
     finally:
         db.close()
+        if reg is not None:
+            reg.close()
     return n
 
 

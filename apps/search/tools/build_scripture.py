@@ -17,8 +17,10 @@ translation here, the JPS 1917 included. The JPS text carries the Hebrew number 
 the two differ. Those marks are the map: each verse of the Hebrew text (WLC, published in its own numbering) is filed
 under the English verse that holds its mark, every verse carries the number its own version prints, and `hebmap` turns
 a Hebrew reference into the English one. build fails unless every Hebrew verse is placed exactly once.
-The Greek text numbers a few chapters its own way (John 1 splits verse 38); a chapter whose verse numbers are not the
-King James's is left out of the Greek, so the card never shows a neighbouring verse as the one asked for.
+The Greek text numbers seven chapters its own way (John 1 splits verse 38, Romans 14 holds the doxology the King James
+prints at 16:25-27 ...). They are lined up verse by verse in _greek_lineup(), each verse carries the number its own
+version prints, and `vermap` holds the version's own numbers; the build fails unless the lineup accounts for every Greek
+verse of those chapters once. A differing chapter the lineup does not know is left out of the Greek.
 
 Standard library only. The sources are untrusted downloads: they are parsed as text, nothing in them is run.
 """
@@ -42,6 +44,14 @@ UA = "Mozilla/5.0 (build_scripture)"
 EBIBLE = "https://ebible.org/Scriptures/{id}_vpl.zip"
 BILARA = "https://raw.githubusercontent.com/suttacentral/bilara-data/published/"
 PD = "Public domain"
+DRA_CREDIT = ("Public domain. Versification data: STEPBible.org, Tyndale House Cambridge, CC BY 4.0, reduced to a Douay-Rheims to KJV verse table")
+# STEPBible's versification data (Tyndale House, CC BY 4.0): read at build time for the Douay-Rheims numbering, never copied into the file
+DRA_NOTICE = ("Douay-Rheims Bible, American Edition of 1899, public domain, as published by eBible.org. Verse numbering: data created by STEPBible.org "
+              "based on work at Tyndale House Cambridge (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/), source STEPBible.github.io/STEPBible-Data "
+              "(TVTMS, Translators Versification Traditions with Methodology for Standardisation). Changed: reduced to a table of which Douay-Rheims "
+              "verse is which King James verse; the data file itself is not included.")
+TVTMS_URL = ("https://raw.githubusercontent.com/STEPBible/STEPBible-Data/master/Versification/TVTMS%20-%20Translators%20Versification%20"
+             "Traditions%20with%20Methodology%20for%20Standardisation%20for%20Eng%2BHeb%2BLat%2BGrk%2BOthers%20-%20STEPBible.org%20CC%20BY.txt")
 
 # id -> what it is. `source` is the folder under --src; `files` are (name, url) to fetch.
 SOURCES = collections.OrderedDict([
@@ -61,13 +71,14 @@ SOURCES = collections.OrderedDict([
              "credit": "Public domain", "url": "https://ebible.org/find/details.php?id=hboWLC", "ebible": "hboWLC", "hebrew_text": True}),
     ("byz", {"work": "bible", "name": "Greek (Byzantine text)", "short": "Greek", "lang": "grc", "licence": PD, "credit": "Public domain",
              "url": "https://ebible.org/find/details.php?id=grcbyz", "ebible": "grcbyz", "own_numbers": True}),
+    ("dra", {"work": "bible", "name": "Douay-Rheims (1899)", "short": "Douay-Rheims", "lang": "en",
+             "licence": "Public domain; verse numbering from STEPBible's TVTMS, CC BY 4.0", "credit": DRA_CREDIT,
+             "url": "https://ebible.org/find/details.php?id=engDRA", "ebible": "engDRA", "douay": True,
+             "files": [("tvtms.txt", TVTMS_URL)]}),
     ("itani", {"work": "quran", "name": "Clear Quran (Talal Itani)", "short": "Clear Quran", "lang": "en",
                "licence": "CC BY-ND 4.0 with the translator's added permissions (commercial use, reformatting); wording unchanged",
                "credit": "Translation by Talal Itani, ClearQuran.com", "url": "https://clearquran.com",
                "files": [("clearquran-god.zip", "https://d.clearquran.com/text/clearquran-txt-god-edition.zip")]}),
-    # Pickthall (1930) is public domain, but the only verse-per-line copy found (fawazahmed0/quran-api) names tanzil.net
-    # as its source, and tanzil.net offers its translations "for non-commercial purposes only": left out until a copy
-    # with a clean origin is found or the owner decides (2026-12-08).
     ("ar", {"work": "quran", "name": "Arabic (Uthmani)", "short": "Arabic", "lang": "ar", "dir": "rtl",
             "licence": "CC BY 3.0, verbatim copies only (Tanzil Project)", "credit": "Tanzil Quran Text, Tanzil Project", "url": "https://tanzil.net",
             "files": [("tanzil-uthmani.txt", "https://tanzil.net/pub/download/index.php?quranType=uthmani&outType=txt-2&agree=true")]}),
@@ -93,6 +104,7 @@ DHP_FILES = ("1-20 21-32 33-43 44-59 60-75 76-89 90-99 100-115 116-128 129-145 1
 
 
 MAX_BY_NEIGHBOUR = 10
+DATA_VERSION = "2"            # meta "data_version": 2 adds the Greek chapters lined up and the Douay-Rheims
 MAX_LEFT_OUT = 3              # chapters of the Hebrew text left out (one, 2026-12-07: Psalm 70)
 
 
@@ -427,6 +439,257 @@ def _label(key, refs) -> str | None:
     return f"{one}–{last[2]}" if last[1] == first[1] else f"{one}–{last[1]}:{last[2]}"
 
 
+# ---------------------------------------------------------------------------------------------------- the Greek lineup
+def _seg(book, kc, k1, k2, vc, v1):
+    """King James verses kc:k1..k2 one to one with the version's verses vc:v1.. -> {kjv key: [own keys]}."""
+    return {(book, kc, k1 + i): [(book, vc, v1 + i)] for i in range(k2 - k1 + 1)}
+
+
+def _greek_lineup() -> dict:
+    """The New Testament chapters whose verse numbers the Byzantine Greek text (eBible grcbyz) does not share with the King
+    James, line by line against the King James, read from both texts on 2026-12-08. {kjv key: [Greek keys]}. A King James
+    verse with no Greek verse is simply absent (Mark 7:16, which this Greek text omits; 2 Corinthians 13:13, which the
+    Greek verse 12 holds together with 12).
+      Mark 7        Greek 1-15 = KJV 1-15; KJV 16 is not in the Greek text; Greek 17-37 = KJV 17-37.
+      John 1        Greek 1-37 = KJV 1-37; KJV 38 = Greek 38 + 39 (the Greek splits "What seek ye?" off); Greek 40-52 = KJV 39-51.
+      Romans 14     Greek 1-23 = KJV 1-23; Greek 24-26 is the doxology, which the King James prints as 16:25-27.
+      Romans 16     Greek 1-24 = KJV 1-24; KJV 25-27 = Greek 14:24-26.
+      2 Corinthians 13  Greek 1-12 = KJV 1-12 (Greek 12 holds 12 and 13); Greek 13 = KJV 14.
+      3 John        Greek 1-13 = KJV 1-13; KJV 14 = Greek 14 + 15.
+      Revelation 15 Greek 1-7 = KJV 1-7; KJV 8 = Greek 8 + 9.
+    STEPBible's TVTMS lists the 2 Corinthians and 3 John differences in the same way ("2Co.13:13=2Co.13:14", "3Jn.1:14-15")."""
+    L = {}
+    L.update(_seg(41, 7, 1, 15, 7, 1)); L.update(_seg(41, 7, 17, 37, 7, 17))
+    L.update(_seg(43, 1, 1, 37, 1, 1)); L[(43, 1, 38)] = [(43, 1, 38), (43, 1, 39)]; L.update(_seg(43, 1, 39, 51, 1, 40))
+    L.update(_seg(45, 14, 1, 23, 14, 1))
+    L.update(_seg(45, 16, 1, 24, 16, 1)); L.update(_seg(45, 16, 25, 27, 14, 24))
+    L.update(_seg(47, 13, 1, 12, 13, 1)); L[(47, 13, 14)] = [(47, 13, 13)]
+    L.update(_seg(64, 1, 1, 13, 1, 1)); L[(64, 1, 14)] = [(64, 1, 14), (64, 1, 15)]
+    L.update(_seg(66, 15, 1, 7, 15, 1)); L[(66, 15, 8)] = [(66, 15, 8), (66, 15, 9)]
+    return L
+
+
+MAX_GREEK_LEFT_OUT = 2        # NT chapters of the Greek text left out because their numbers differ and are not in the lineup (none today)
+
+
+def greek_rows(raw: dict, kjv: dict) -> tuple[dict, dict, list]:
+    """The Greek text filed under the King James chapter and verse. -> ({kjv key: (text, label)}, {Greek key: kjv key} where
+    they differ, the chapters left out). A chapter with the King James's own verse numbers is filed as it is. A chapter
+    whose numbers differ is lined up by _greek_lineup(), and the build fails unless that table accounts for every verse of
+    the Greek chapters it touches exactly once, and for no verse the Greek text lacks: a changed source stops the build
+    rather than showing a neighbouring verse as the one asked for. A differing chapter that is not in the table is left
+    out of the Greek (MAX_GREEK_LEFT_OUT)."""
+    def sets(d):
+        out = collections.defaultdict(set)
+        for (b, c, v) in d:
+            out[(b, c)].add(v)
+        return out
+    have, ref = sets(raw), sets(kjv)
+    lineup = _greek_lineup()
+    touched = {k[:2] for k in lineup} | {r[:2] for refs in lineup.values() for r in refs}
+    differ = {ch for ch in have if have[ch] != ref.get(ch)}
+    for ch in sorted(touched):
+        if ch not in differ:
+            raise BuildError(f"Greek lineup: chapter {ch} now has the King James's verse numbers: the lineup is out of date")
+    claimed = collections.Counter(r for refs in lineup.values() for r in refs)
+    for key, refs in lineup.items():
+        if key not in kjv or any(r not in raw for r in refs):
+            raise BuildError(f"Greek lineup: {key} -> {refs} names a verse the texts do not have")
+    for ch in touched:
+        want = {(ch[0], ch[1], v) for v in have[ch]}
+        if {r for r in claimed if r[:2] == ch} != want or any(n != 1 for n in claimed.values()):
+            raise BuildError(f"Greek lineup: chapter {ch} is not accounted for verse by verse: "
+                             f"{sorted(want - set(claimed))[:6]} unplaced, {sorted(r for r in claimed if r[:2] == ch and r not in want)[:6]} not in the Greek")
+    left_out = sorted(ch for ch in differ if ch not in touched and ch[0] > sc.OT_BOOKS)
+    if len(left_out) > MAX_GREEK_LEFT_OUT:
+        raise BuildError(f"Greek lineup: {len(left_out)} chapters have other verse numbers than the King James {left_out[:8]}")
+    rows, to_kjv = {}, {}
+    for key, refs in lineup.items():
+        text = " ".join(raw[r].strip() for r in refs if raw[r].strip())
+        if text:
+            rows[key] = (text, _label(key, refs))
+        for r in refs:
+            if r != key:
+                to_kjv[r] = key
+    for key, text in raw.items():
+        if key[:2] not in differ and text.strip():
+            rows[key] = (text.strip(), None)
+    return rows, to_kjv, [list(ch) for ch in left_out]
+
+
+# ---------------------------------------------------------------------------------------------------- the Douay-Rheims lineup
+# STEPBible's TVTMS (Tyndale House, CC BY 4.0) lists, for each place where the Bibles number differently, which verse of the
+# Latin tradition (the Vulgate, which the Douay-Rheims translates) is which verse of the King James. Only a derived table of
+# it goes into scripture.sqlite (the Douay verse -> the King James verse); STEPBible asks that the file itself not be posted.
+TVTMS_CODES = {"Sng": "SOL", "Ezk": "EZE", "Jol": "JOE", "Nam": "NAH", "Mrk": "MAR", "Jhn": "JOH", "Php": "PHI", "Jas": "JAM", "Jud": "JUD",
+               "1Jn": "1JO", "2Jn": "2JO", "3Jn": "3JO", "Phm": "PHM"}
+_TVTMS_REF = re.compile(r"^([1-3]?[A-Za-z]+)\.(\d+):(\d+|Title)(?:[!.]\w+)?(?:-(?:(\d+):)?(\d+)(?:[!.]\w+)?)?$")
+_TVTMS_ALIGN = frozenset(("OneToOne", "SubdividedVerse", "MergedVerse", "MergedPrevVerse", "MergedFollVerse", "TextMayBeMissing", "StartDifferent",
+                          "Colophon", "PassageMissing", "DuplicateTarget"))
+MIN_TVTMS_PAIRS = 2000        # the Latin-to-King-James rows the condensed data holds for the 66 books (3,7xx on 2026-12-08)
+MAX_DOUAY_LEFT_OUT = 24       # chapters of the 66 books whose Douay verses cannot be lined up (16 today: 8 with other verse counts, 8 more by their text)
+MAX_DOUAY_ONLY = 12           # chapters the Douay has and the King James does not (Daniel 13-14, Esther 11-16 today)
+DOUAY_MIN_MEAN = 0.35         # the mean over every lined-up verse (0.54 on 2026-12-08)
+DOUAY_MIN_SIMILARITY = 0.12   # a lined-up chapter whose Douay verses share this little with their King James partners is not lined up
+_STOP = frozenset("the and of to in that he his him they them for with was is not but have had all unto thou thee thy shall will which from by as "
+                  "be it on are were this their there when then said lord god into upon who whom hath doth also out may what one men man her she "
+                  "you your our we us me my an or at those these shalt".split())
+
+
+def _code(abbr: str) -> str:
+    return TVTMS_CODES.get(abbr, abbr.upper())
+
+
+def _tvtms_refs(tok: str):
+    """"Psa.21:3-32" -> [(book, 21, 3), ..., (book, 21, 32)] in eBible's codes; a Title is verse 1 (eBible's King James files the
+    title with the first verse); None for a token that names no verse of the 66 books."""
+    tok = tok.strip()
+    if not tok or tok == "NoVerse" or tok.startswith("Absent"):
+        return None
+    out = []
+    for part in tok.split(","):
+        m = _TVTMS_REF.match(part.strip().split(" ")[0])
+        book = sc._BOOK_BY_CODE.get(_code(m.group(1))) if m else None
+        if book is None:
+            return None
+        c, v, c2, v2 = int(m.group(2)), m.group(3), m.group(4), m.group(5)
+        v = 1 if v == "Title" else int(v)
+        if v2 is None:
+            out.append((book, c, v))
+        elif c2 and int(c2) != c:
+            out += [(book, c, v), (book, int(c2), int(v2))]
+        else:
+            out += [(book, c, x) for x in range(v, int(v2) + 1)]
+    return out
+
+
+def read_tvtms_latin(text: str) -> list:
+    """TVTMS's condensed data -> [(king james refs, latin refs)] for the 66 books: the rows in which both columns name verses.
+    A row with one verse on one side and several on the other pairs each of the several with the one."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    start = next((i for i, ln in enumerate(lines) if ln.startswith("#DataStart(Condensed)")), None)
+    end = next((i for i, ln in enumerate(lines) if ln.startswith("#DataStart(Expanded)")), None)
+    if start is None or end is None:
+        raise BuildError("TVTMS: no condensed data section")
+    pairs, header = [], None
+    for ln in lines[start + 1:end]:
+        if ln.startswith("#"):
+            continue
+        cells = [c.strip() for c in ln.split("\t")]
+        if ln.startswith("$"):
+            header = [c for c in cells[1:] if c]
+            continue
+        if cells[0] == "BIBLES":
+            header = [c for c in cells[1:] if c]
+        elif cells[0] in _TVTMS_ALIGN or cells[0].startswith("LongVerse"):
+            if not header:
+                continue
+            k = next((i for i, h in enumerate(header) if h.startswith(("English KJV", "Eng-KJV"))), None)
+            lt = next((i for i, h in enumerate(header) if h.startswith("Latin") and not re.match(r"Latin\d|LatinUnd", h)), None)
+            if k is None or lt is None or max(k, lt) + 1 >= len(cells):
+                continue
+            kr, lat = cells[k + 1], cells[lt + 1]
+            mk, ml = re.search(r"\[=([^\]]+)\]", kr), re.search(r"\[=([^\]]+)\]", lat)
+            if kr.startswith("Absent"):
+                continue                                   # this King James verse is merged into another: that row says where
+            kx, lx = _tvtms_refs(kr), _tvtms_refs(ml.group(1) if lat.startswith("Absent") and ml else lat)
+            if not kx or not lx:
+                continue
+            if len(kx) == len(lx):
+                pairs.append(list(zip(kx, lx)))
+            elif len(kx) == 1:
+                pairs.append([(kx[0], x) for x in lx])
+            elif len(lx) == 1:
+                pairs.append([(x, lx[0]) for x in kx])
+    flat = [p for group in pairs for p in group]
+    if len(flat) < MIN_TVTMS_PAIRS:
+        raise BuildError(f"TVTMS: only {len(flat)} Latin-to-King-James verse pairs read: the file has changed")
+    return flat
+
+
+def _words(text: str) -> set:
+    return {w[:5] for w in re.findall(r"[a-z]+", text.lower()) if len(w) > 3 and w not in _STOP}
+
+
+def similarity(a: str, b: str):
+    """Share of the content words (first five letters) two verses have in common; None when either has none."""
+    x, y = _words(a), _words(b)
+    return len(x & y) / len(x | y) if x and y else None
+
+
+def douay_lineup(dra: dict, kjv: dict, pairs: list) -> tuple[dict, dict, dict]:
+    """The Douay-Rheims filed under the King James chapter and verse. -> ({kjv key: (text, label)}, {douay key: kjv key} where
+    they differ, report).
+
+    TVTMS says which Latin verse is which King James verse (`pairs`); a King James verse it does not mention is the same
+    number. A Douay chapter is lined up only when the verses the table predicts for it are exactly the verses the Douay
+    has (a Psalm 50 that counts its title as verses 1-2, Psalm 22 holding the King James's 23). A chapter that differs
+    (Genesis 5, Nehemiah 7, Psalm 19 ...) is left out, as is a chapter no King James verse corresponds to (Daniel 13-14, Esther
+    11-16). Then every lined-up verse is measured against its King James partner: a chapter whose verses share
+    DOUAY_MIN_SIMILARITY or less with them is left out too, and a mean under DOUAY_MIN_MEAN fails the build, so a table
+    that has gone wrong cannot put a verse under the wrong number."""
+    l2k = collections.defaultdict(list)
+    covered = set()
+    for k, l in pairs:
+        covered.add(k)
+        if k in kjv and k not in l2k[l]:
+            l2k[l].append(k)
+    for k in kjv:
+        if k not in covered and k not in l2k[k]:
+            l2k[k].append(k)
+
+    def by_chapter(keys):
+        out = collections.defaultdict(set)
+        for (b, c, v) in keys:
+            out[(b, c)].add(v)
+        return out
+    have, predicted = by_chapter(dra), by_chapter(l2k)
+    only = sorted(ch for ch in have if ch not in predicted)               # no King James verse is this chapter's (Daniel 13, Esther 11 ...)
+    left_out = sorted(ch for ch in have if ch in predicted and have[ch] != predicted[ch])
+    if len(only) > MAX_DOUAY_ONLY or len(left_out) > MAX_DOUAY_LEFT_OUT:
+        raise BuildError(f"Douay lineup: {len(left_out)} chapters cannot be lined up {left_out[:8]}, {len(only)} have no King James chapter {only[:8]}")
+    skip, low, means = set(left_out) | set(only), [], {}
+    while True:
+        accepted = [ch for ch in have if ch not in skip]
+        claims = collections.defaultdict(list)
+        for l, ks in l2k.items():
+            if l[:2] in skip or not ks or l not in dra:
+                continue
+            for k in ks:
+                claims[k].append(l)
+        for key in list(claims):
+            claims[key] = sorted(claims[key])
+        filed, to_kjv = _place(claims)
+        unplaced = sorted({r[:2] for r in dra if r[:2] not in skip and r not in to_kjv})
+        sims = collections.defaultdict(list)
+        for key, refs in filed.items():
+            if refs:
+                x = similarity(" ".join(dra[r] for r in refs), kjv[key])
+                if x is not None:
+                    sims[refs[0][:2]].append(x)
+        means = {ch: sum(v) / len(v) for ch, v in sims.items()}
+        bad = sorted({ch for ch, m in means.items() if m <= DOUAY_MIN_SIMILARITY} | set(unplaced))
+        if not bad:
+            break
+        low += [ch for ch in bad if ch not in skip]
+        skip |= set(bad)
+        if len(left_out) + len(low) > MAX_DOUAY_LEFT_OUT:
+            raise BuildError(f"Douay lineup: {len(left_out) + len(low)} chapters cannot be lined up; by their text {sorted(low)[:8]}")
+    allv = [x for v in sims.values() for x in v]
+    mean = sum(allv) / len(allv) if allv else 0
+    if mean < DOUAY_MIN_MEAN:
+        raise BuildError(f"Douay lineup: the Douay verses share {mean:.2f} of their words with their King James partners, not {DOUAY_MIN_MEAN}")
+    rows, renumbered = {}, {}
+    for key, refs in filed.items():
+        if refs:
+            rows[key] = (" ".join(dra[r].strip() for r in refs), _label(key, refs))
+    for r, key in to_kjv.items():
+        if r != key:
+            renumbered[r] = key
+    return rows, renumbered, {"douay_left_out": [list(c) for c in sorted(set(left_out) | set(low))], "douay_only": [list(c) for c in only],
+                              "douay_left_out_by_text": [list(c) for c in sorted(low)], "douay_mean_similarity": round(mean, 3),
+                              "douay_lowest": [[list(ch), round(m, 3)] for m, ch in sorted((m, ch) for ch, m in means.items())[:5]]}
+
 # ---------------------------------------------------------------------------------------------------- build
 def build(src: str, out: str) -> dict:
     texts, names = {}, []                    # version -> {(book, chapter, n): (text, label)}
@@ -439,7 +702,7 @@ def build(src: str, out: str) -> dict:
             kjv = raw
         texts[vid] = raw
     to_heb, to_eng, wlc_to_heb, map_report = hebrew_map(texts["jps"], texts["wlc"], kjv)
-    done = {}
+    done, vermaps, lefts = {}, {}, {}
     for vid, s in SOURCES.items():
         if "ebible" not in s:
             continue
@@ -449,15 +712,15 @@ def build(src: str, out: str) -> dict:
                 if refs:
                     rows[key] = (" ".join(raw[r].strip() for r in refs), _label(key, refs))
         elif s.get("own_numbers"):
-            chapters = collections.defaultdict(set)
-            for (b, c, v) in raw:
-                chapters[(b, c)].add(v)
-            ref = collections.defaultdict(set)
-            for (b, c, v) in kjv:
-                ref[(b, c)].add(v)
-            for key, text in raw.items():
-                if chapters[key[:2]] == ref[key[:2]] and text.strip():
-                    rows[key] = (text.strip(), None)
+            rows, greek_map, greek_left_out = greek_rows(raw, kjv)
+            vermaps[vid] = greek_map
+            lefts[vid] = greek_left_out
+        elif s.get("douay"):
+            pairs = read_tvtms_latin(open(os.path.join(src, vid, "tvtms.txt"), encoding="utf-8-sig").read())
+            rows, dra_map, dra_report = douay_lineup(raw, kjv, pairs)
+            rows = {k: (clean_pd(t, False), lab) for k, (t, lab) in rows.items()}
+            vermaps[vid] = dra_map
+            lefts[vid] = dra_report
         else:
             for key, text in raw.items():
                 label = None
@@ -493,12 +756,15 @@ def build(src: str, out: str) -> dict:
         if ns and title:
             names.append(("baltimore", 0, min(ns), max(ns), title))
 
-    report = write_file(out, SOURCES, done, to_eng, names, notice, map_report["hebrew_chapters_left_out"])
+    report = write_file(out, SOURCES, done, to_eng, names, notice, map_report["hebrew_chapters_left_out"], extra_meta={
+        "byz_left_out": json.dumps(lefts["byz"]),
+        "notice:dra": DRA_NOTICE, "dra_left_out": json.dumps(lefts["dra"]["douay_left_out"]), "dra_only": json.dumps(lefts["dra"]["douay_only"])}, vermaps=vermaps)
     report.update(map_report)
+    report.update(lefts["dra"])
     return report
 
 
-def write_file(out: str, sources: dict, done: dict, to_eng: dict, names: list, notice: str, hebrew_left_out: list = ()) -> dict:
+def write_file(out: str, sources: dict, done: dict, to_eng: dict, names: list, notice: str, hebrew_left_out: list = (), extra_meta: dict | None = None, vermaps: dict | None = None) -> dict:
     """The file itself. done: version -> {(book, chapter, n): (text, label or None)}; to_eng: the Hebrew numbering ->
     the English, identity included; names: (work, book, first, last, name); hebrew_left_out: [book, chapter] whose
     Hebrew numbering could not be lined up (a search in the Hebrew numbering gets no card there)."""
@@ -514,6 +780,8 @@ def write_file(out: str, sources: dict, done: dict, to_eng: dict, names: list, n
                               PRIMARY KEY(version, book, chapter)) WITHOUT ROWID;
         CREATE TABLE hebmap(book INTEGER, hchapter INTEGER, hverse INTEGER, chapter INTEGER, verse INTEGER,
                             PRIMARY KEY(book, hchapter, hverse)) WITHOUT ROWID;
+        CREATE TABLE vermap(version TEXT, book INTEGER, vchapter INTEGER, vverse INTEGER, chapter INTEGER, verse INTEGER,
+                            PRIMARY KEY(version, book, vchapter, vverse)) WITHOUT ROWID;
         CREATE TABLE names(work TEXT, book INTEGER, first INTEGER, last INTEGER, name TEXT, PRIMARY KEY(work, book, first)) WITHOUT ROWID;
     """)
     report = {"versions": {}, "hebrew_renumbered": 0}
@@ -532,8 +800,11 @@ def write_file(out: str, sources: dict, done: dict, to_eng: dict, names: list, n
         if heb != eng:
             db.execute("INSERT INTO hebmap VALUES (?,?,?,?,?)", (heb[0], heb[1], heb[2], eng[1], eng[2]))
             report["hebrew_renumbered"] += 1
+    for vid, m in (vermaps or {}).items():              # a version's own numbering -> the King James's, where they differ
+        db.executemany("INSERT INTO vermap VALUES (?,?,?,?,?,?)", [(vid, k[0], k[1], k[2], e[1], e[2]) for k, e in sorted(m.items())])
+        report.setdefault("vermap", {})[vid] = len(m)
     db.executemany("INSERT INTO names VALUES (?,?,?,?,?)", names)
-    db.executemany("INSERT INTO meta VALUES (?,?)", [("role", "scripture"), ("notice:ar", notice), ("hebrew_left_out", json.dumps([list(c) for c in hebrew_left_out])),
+    db.executemany("INSERT INTO meta VALUES (?,?)", [("data_version", DATA_VERSION), *(extra_meta or {}).items(), ("role", "scripture"), ("notice:ar", notice), ("hebrew_left_out", json.dumps([list(c) for c in hebrew_left_out])),
                                                      ("sources", json.dumps({k: {"licence": v["licence"], "url": v["url"]} for k, v in sources.items()}))])
     db.commit()
     db.execute("VACUUM")
