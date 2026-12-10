@@ -43,7 +43,8 @@ jobs:
       - name: The image starts its program
         run: |
           set -euo pipefail
-          docker run --rm --entrypoint python3 "${IMAGE}:${VERSION}" /app/installer/logout_search.py engine --check-imports
+          # the folders the program itself adds at run time for the engine's and the update's modules (as the Dockerfile's own check does)
+          docker run --rm -e PYTHONPATH=/app/serve/api:/app/tools/sqlite_lookups --entrypoint python3 "${IMAGE}:${VERSION}" /app/installer/logout_search.py engine --check-imports
           # no data yet counts as healthy (the first start is still downloading)
           docker run --rm --entrypoint python3 "${IMAGE}:${VERSION}" /app/docker/entrypoint.py --health
       - name: Publish
