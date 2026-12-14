@@ -13,7 +13,7 @@ through zoneinfo; a place is a zone's own city name ("tokyo" from Asia/Tokyo) or
 
 It answers only what it is sure is a calculation: "9/11", "24/7", "555-1234", "1986-87" and "2024-10-06" are searches,
 not sums; "87-9" is a subtraction (owner 2026-11-06). To divide 9 by 11, ask for it: "9 / 11" (spaces), "9/11 =", "=9/11", "what is 9/11", "calc 9/11",
-"9 divided by 11", "9 over 11" or "9÷11".
+"9 divided by 11", "9 over 11" or "9÷11". "150/12" is a sum too: _looks_like_a_division has the rule.
 
 Currency ("100 usd to eur", owner decision 2026-10-06) needs rates, and this module fetches nothing: the caller
 passes them in as rates = {"date": "2026-10-06", "checked": "2026-10-06T15:12:00Z", "per_eur": {"USD": 1.08, ...}}
@@ -27,6 +27,8 @@ from __future__ import annotations
 import datetime as dt
 import math
 import re
+
+import date_answers
 
 # ---------------------------------------------------------------------------------------------- numbers
 
@@ -63,6 +65,7 @@ _PREFIX = re.compile(r"^(?:what\s+is|what's|whats|how\s+much\s+is|calculate|calc
 # a bare date, ratio, range or phone number: "9/11", "24/7", "50/50", "2024-10-06", "555-1234", "1-800-555-1234"
 _NOT_A_SUM = re.compile(r"^\d+(?:[-/]\d+)+$")
 _MINUS = re.compile(r"^(\d+)-(\d+)$")
+_SLASH = re.compile(r"^(\d+)/(\d+)$")
 
 
 def _looks_like_a_sum(t: str) -> bool:
@@ -79,6 +82,23 @@ def _looks_like_a_sum(t: str) -> bool:
     if len(a) == 4 and 1000 <= int(a) <= 2199 and len(b) in (2, 4):
         return False
     return True
+
+
+def _looks_like_a_division(t: str) -> bool:
+    """"150/12" is a sum. What people write with a slash and do not mean as one stays a search: a date or a
+    small fraction (both numbers up to 31: "9/11", "24/7", "1/2"), shares of a hundred ("50/50", "80/20"), a year
+    ("2026/27"), a smaller number first ("35/70"), a blood pressure ("120/80") and a tyre ("225/35")."""
+    m = _SLASH.match(t)
+    if not m or any(x.startswith("0") for x in m.groups()):
+        return False
+    a, b = int(m[1]), int(m[2])
+    if a <= 31 or a <= b or a + b == 100 or 1900 <= a <= 2199:
+        return False
+    if 70 <= a <= 250 and 40 <= b <= 130:
+        return False
+    return not (125 <= a <= 355 and a % 10 == 5 and 25 <= b <= 85 and b % 5 == 0)
+
+
 MAX_BITS = 4096                    # an integer power larger than this is given as a float, or refused
 
 
@@ -223,7 +243,8 @@ def calculate(q: str) -> dict | None:
     # an "=" before or after, or "what is" / "calc": the person asked for a sum, so "9/11 =" is a division
     asked = bool(_PREFIX.match(s)) or s.startswith("=") or s.endswith("=")
     s = _PREFIX.sub("", s).strip("=").strip().replace("divided by", "/").replace("to the power of", "^")
-    if not s or not any(c.isdigit() for c in s) or (not asked and _NOT_A_SUM.match(s.replace(" ", "")) and " " not in s and not _looks_like_a_sum(s)):
+    if not s or not any(c.isdigit() for c in s) or (not asked and _NOT_A_SUM.match(s.replace(" ", "")) and " " not in s
+                                                         and not _looks_like_a_sum(s) and not _looks_like_a_division(s)):
         return None
     if re.search(r"\Sx|x\S", s):                  # "2x4" is lumber and "4x4" a truck: x multiplies only between spaces
         return None
@@ -658,11 +679,12 @@ def currency(q: str, rates: dict | None, now: dt.datetime | None = None) -> dict
 
 
 def instant(q: str, now: dt.datetime | None = None, rates: dict | None = None) -> dict | None:
-    """The first of: a unit conversion, a time somewhere, a currency conversion, a calculation. None for everything
-    else. rates: see currency(); None means no currency answers."""
+    """The first of: a unit conversion, a time somewhere, a currency conversion, a date (date_answers.py), a
+    calculation. None for everything else. rates: see currency(); None means no currency answers."""
     if not q or len(q) > 120:
         return None
-    for f in (convert, lambda s: time_answer(s, now), lambda s: currency(s, rates, now), calculate):
+    for f in (convert, lambda s: time_answer(s, now), lambda s: currency(s, rates, now), lambda s: date_answers.answer(s, now),
+              calculate):
         try:
             a = f(q)
         except Exception:                           # an answer is extra: never fail the search over it

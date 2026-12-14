@@ -3522,6 +3522,7 @@ WHERE s.lat BETWEEN %(lat)s - 0.5 AND %(lat)s + 0.5 AND s.lon BETWEEN %(lon)s - 
   AND o.at > now() - interval '3 hours'
 ORDER BY power(s.lat - %(lat)s, 2) + power((s.lon - %(lon)s) * cos(radians(%(lat)s)), 2) LIMIT 1"""
 WX_ALERTS_SQL = "SELECT event, severity, headline, ends, same, poly FROM wx_alerts WHERE same && %(c)s OR poly IS NOT NULL"
+WX_ALERTS_ALL_SQL = "SELECT event, severity, headline, ends, same FROM wx_alerts"
 WX_STALE = dt.timedelta(hours=8)
 
 
@@ -3596,6 +3597,7 @@ FROM standings WHERE league = :l AND (:g IS NULL OR grp = :g) ORDER BY grp, rank
     ns.register(WX_ALERTS_SQL, """SELECT event, severity, headline, ends, same, poly FROM wx_alerts
 WHERE EXISTS (SELECT 1 FROM json_each(same) a JOIN json_each(:c) b ON a.value = b.value) OR poly IS NOT NULL""",
                 row=ns.row_with(**{"4": ns.from_json, "5": ns.from_json}))
+    ns.register(WX_ALERTS_ALL_SQL, WX_ALERTS_ALL_SQL, row=ns.row_with(**{"4": ns.from_json}))
     ns.register(AIRPORTS_SQL, AIRPORTS_SQL)
     ns.register(AIRPORT_FEED_SQL, AIRPORT_FEED_SQL)
     ns.register(AIRPORT_STATUS_SQL, "SELECT code, item FROM airport_status WHERE code IN (SELECT value FROM json_each(:c)) ORDER BY code, n")
@@ -3694,6 +3696,57 @@ def wx_alerts(rows, lat: float, lon: float, counties: list[str]) -> list[dict]:
             seen.add(event)
             out.append({"event": event, "severity": sev, "headline": headline or "", "ends": ends})
     return out
+
+
+# A whole state's weather alerts ("weather alerts nj", 2026-12-14), from the same table: the poller already reads the
+# country's active alerts from the NWS in one request every 5 minutes, so nothing more is fetched for this.
+_WX_ALERT_WORD = r"(?:weather|storm|nws|national weather service|severe weather) (?:alerts?|warnings?|advisor(?:y|ies)|watches)"
+_WX_STATE_ALERTS = re.compile(rf"^(?:active |current |any )?(?:{_WX_ALERT_WORD}(?: (?:in|for))? (?P<a>[a-z ]+?)|(?P<b>[a-z ]+?) {_WX_ALERT_WORD})(?: today| now| right now)?$")
+# the first two digits of a county's SAME code
+STATE_FIPS = {"AL": "01", "AK": "02", "AZ": "04", "AR": "05", "CA": "06", "CO": "08", "CT": "09", "DE": "10", "DC": "11",
+              "FL": "12", "GA": "13", "HI": "15", "ID": "16", "IL": "17", "IN": "18", "IA": "19", "KS": "20", "KY": "21",
+              "LA": "22", "ME": "23", "MD": "24", "MA": "25", "MI": "26", "MN": "27", "MS": "28", "MO": "29", "MT": "30",
+              "NE": "31", "NV": "32", "NH": "33", "NJ": "34", "NM": "35", "NY": "36", "NC": "37", "ND": "38", "OH": "39",
+              "OK": "40", "OR": "41", "PA": "42", "PR": "72", "RI": "44", "SC": "45", "SD": "46", "TN": "47", "TX": "48", "UT": "49",
+              "VT": "50", "VA": "51", "WA": "53", "WV": "54", "WI": "55", "WY": "56"}
+WX_STATE_EVENTS = 4
+COUNTY_WORD = {"LA": ("parish", "parishes"), "AK": ("borough", "boroughs"), "PR": ("municipality", "municipalities")}
+
+
+def alerts_state(q: str) -> str | None:
+    m = _WX_STATE_ALERTS.match(" ".join(q.lower().strip().rstrip("?!. ").split()))
+    return US_STATES.get(m["a"] or m["b"]) if m else None
+
+
+def state_alerts(rows, state: str, now: dt.datetime) -> dict | None:
+    """The state's alerts in force, worst first, as an answer box. None when there is none: an empty table can also
+    mean a poller that stopped, and "no alerts" must never be said on that."""
+    fips, kinds = STATE_FIPS.get(state), {}
+    areas = lambda n: f"{n} {COUNTY_WORD.get(state, ('county', 'counties'))[n != 1]}"
+    for event, sev, _headline, ends, same in rows or []:
+        counties = {c for c in same or [] if fips and c.startswith(fips)}
+        try:
+            until = dt.datetime.fromisoformat(str(ends).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if not counties or until.tzinfo is None or until <= now:
+            continue
+        k = kinds.setdefault(event, {"sev": 9, "counties": set()})
+        k["sev"] = min(k["sev"], _SEVERITY.get(sev, 9))
+        k["counties"] |= counties
+    if not kinds:
+        return None
+    ranked = sorted(kinds.items(), key=lambda x: (x[1]["sev"], -len(x[1]["counties"]), x[0]))
+    more = len(ranked) - WX_STATE_EVENTS
+    parts = [f"{e} ({areas(len(k['counties']))})" for e, k in ranked[1:WX_STATE_EVENTS]]
+    first, k = ranked[0]
+    return {"answer": first, "title": f"{STATE_NAME[state]}: {areas(len(k['counties']))}",
+            "detail": " · ".join(parts + ([f"{more} more"] if more > 0 else []) + ["National Weather Service"]), "question": "alerts"}
+
+
+def state_alerts_answer(q: str) -> dict | None:
+    st = alerts_state(q)
+    return state_alerts(_wx_rows(WX_ALERTS_ALL_SQL, {}), st, dt.datetime.now(dt.timezone.utc)) if st else None
 
 
 def town_weather(c, focus: str, place: str, state: str | None, now: dt.datetime, near=None) -> dict | None:
@@ -4830,6 +4883,13 @@ def shop_wanted_over(q: str, card) -> bool:
     if PERSON_SHOP or not card_is_person(card):
         return True
     return asks
+
+
+def stock_list(res: list[dict]) -> bool:
+    """True when the list is led by a company's quote page: "aapl stock" asks for a share price, and Target's search for
+    it is no answer (2026-12-14). The quote row decides, not the word: "rifle stock" has none and keeps its stores."""
+    u = urlsplit((res[0].get("url") or "") if res else "")
+    return u.hostname == "www.google.com" and u.path.startswith("/finance")
 
 
 # No store box over a named thing that is not sold (2026-11-14, owner: "gmail" got Target/Amazon/Walmart, "obviously not a
@@ -7619,7 +7679,7 @@ class Handler(BaseHTTPRequestHandler):
                 with stage("answer"):
                     # a sum, a unit conversion or the time somewhere: computed here, never cached (the
                     # time moves), and it takes the answer box before a Wikidata fact
-                    ans = instant_answer(q) or almanac_answer(q) or cached(("answer", q.lower()), lambda: [answer(q)])[0]
+                    ans = instant_answer(q) or almanac_answer(q) or state_alerts_answer(q) or cached(("answer", q.lower()), lambda: [answer(q)])[0]
                     ans = ans if ans and ans.get("answer") else (cached(("facts", q.lower()), lambda: [facts_card(q)])[0] or ans)  #
                     if FACTS_OVER_BOX and ans and ans.get("question") in FACTS_OVER:                                          #
                         ans = prefer_facts(ans, cached(("facts", q.lower()), lambda: [facts_card(q)])[0])
@@ -7652,7 +7712,7 @@ class Handler(BaseHTTPRequestHandler):
             # names and numbers only, never the query
             lg = self.log_message
             res = optional("name_bare", lambda: name_bare_rows(res, card), res, lg)              # a hand-picked or stored list too
-            over = optional("shop_wanted", lambda: shop_wanted_over(q, card), False, lg)
+            over = optional("shop_wanted", lambda: not stock_list(res) and shop_wanted_over(q, card), False, lg)
             shown = optional("shop_list", lambda: shop_list(q, res), res, lg) if over else res
             shop = optional("shop_box", lambda: shop_box(q), None, lg) if over else None
             body = {"suggest": sug, "phrases": phrases, "results": shown,

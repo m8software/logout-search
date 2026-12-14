@@ -129,6 +129,8 @@ check("towns: TOWN_SQL answers", lambda: a._news_rows(a.TOWN_SQL, {"k": "twin fa
 check("alerts: the SQL keeps only the county's (and polygon) alerts",
       lambda: (lambda r: ([x[0] for x in r] == ["Coastal Flood Warning"] and r[0][4] == ["34991"], r))(
           news_sqlite.NewsSqlite(os.environ["SEARCH_NEWS_SQLITE"]).execute(a.WX_ALERTS_SQL, {"c": ["34991"]}).fetchall()))
+check("a state's alerts: the whole table is read, with each alert's counties as a list",
+      lambda: (lambda r: (len(r) == 2 and all(isinstance(x[4], list) for x in r), r))(a._wx_rows(a.WX_ALERTS_ALL_SQL, {})))
 a.HOME = None; a._near.set(None)
 w = step("weather", lambda: a.weather("weather in twin falls nj")) or {}
 check("weather for a named town reads the file end to end", lambda: (w.get("place") == "Twin Falls, NJ" and w["now"].get("temp_f") == 66, w.get("place")))

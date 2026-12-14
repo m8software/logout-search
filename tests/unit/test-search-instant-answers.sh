@@ -105,6 +105,33 @@ for q, want in (("87-9", "78"), ("100-1", "99"), ("5-3", "2"), ("40-1", "39")):
 for q in ("1986-87", "2024-2025", "2024-10", "07-04", "555-1234", "1999-00"):
     check(f"not a subtraction: {q!r}", ia.instant(q, NOW), None)
 
+# --- a division without spaces: the answer is the spaced one's; dates, shares, years, pressures and tyres stay searches
+for q, want in (("150/12", "12.5"), ("150 / 12", "12.5"), ("150/ 12", "12.5"), ("150 /12", "12.5"), ("1000/250", "4"), ("6*7", "42"),
+                ("9-3", "6"), ("-5/2", "-2.5"), ("150/-12", "-12.5")):
+    check(f"unspaced: {q!r}", big(q), want)
+for q in ("1/2", "10/2", "12/25", "31/12", "80/20", "60/40", "2026/27", "35/70", "401/403", "120/80", "225/35", "205/55", "150/0", "090/12", "100/10/2"):
+    check(f"a slash that is no sum: {q!r}", ia.instant(q, NOW), None)
+
+# --- dates (date_answers.py). NOW is Tuesday, October 6, 2026 in New York
+for q, want in (("when is thanksgiving 2027", "Thursday, November 25, 2027"), ("thanksgiving 2026", "Thursday, November 26, 2026"),
+                ("when is easter", "Sunday, March 28, 2027"), ("easter 2038", "Sunday, April 25, 2038"), ("easter 2285", "Sunday, March 22, 2285"),
+                ("when is memorial day 2027", "Monday, May 31, 2027"), ("When is Mother\u2019s Day 2027?", "Sunday, May 9, 2027"),
+                ("labor day next year", None), ("when is labor day next year", "Monday, September 6, 2027"),
+                ("when is labor day", "Monday, September 6, 2027"), ("when does daylight saving time end", "Sunday, November 1, 2026"),
+                ("how many days until christmas", "80 days"), ("weeks until christmas", "11 weeks, 3 days"), ("days until october 6", "Today"),
+                ("halloween countdown", "25 days"), ("days until feb 29", "511 days"), ("what day is july 4, 2027", "Sunday"),
+                ("what day was july 4", "Saturday"), ("what day of the week was 7/20/1969", "Sunday"), ("90 days from today", "Monday, January 4, 2027"),
+                ("2 weeks ago", "Tuesday, September 22, 2026"), ("1 month after january 31 2027", "Sunday, February 28, 2027"),
+                ("days between march 3 2027 and june 1 2027", "90 days"), ("3 days before christmas", "Tuesday, December 22, 2026")):
+    check(f"date {q!r}", big(q), want)
+check("a count from today names the day it counted from", ia.instant("days until christmas", NOW)["detail"],
+      "Friday, December 25, 2026 · counted from Tuesday, October 6")
+check("today is New York's date, not UTC's", ia.instant("days until christmas", dt.datetime(2026, 10, 7, 2, 0, tzinfo=dt.timezone.utc))["answer"], "80 days")
+for q in ("christmas", "halloween 2018", "independence day 2016", "groundhog day", "easter island", "christmas 2027 movies", "how long is easter",
+          "days until february 30", "what day was february 29 2027", "when is the super bowl", "when is hanukkah", "what day is it", "days until today",
+          "days to kill", "the final countdown", "days until march 3 2020", "5 days from narnia", "13/45/2027", "when is easter 1500", "999999 years from today"):
+    check(f"no date answer: {q!r}", ia.instant(q, NOW), None)
+
 # --- what is a search, not a question for this box
 for q in ("9/11", "24/7", "50/50", "2024-10-06", "555-1234", "1-800-555-1234", "iphone 15", "24", "windows 11", "3m", "7-eleven",
           "men in black", "time", "prime time", "time in narnia", "1/0", "9^9^9", "2x4", "4x4", "4 x 4 trucks", "covid 19",
@@ -224,7 +251,7 @@ check("every value is text", all(isinstance(v, str) for v in a.values()), True)
 # --- wiring
 api = os.environ["API"]
 src = open(api + "/search_api.py", encoding="utf-8").read()
-check("/instant asks instant_answer first and does not cache it", "ans = instant_answer(q) or almanac_answer(q) or cached((\"answer\", q.lower())" in src, True)
+check("/instant asks instant_answer first and does not cache it", "ans = instant_answer(q) or almanac_answer(q) or state_alerts_answer(q) or cached((\"answer\", q.lower())" in src, True)
 check("a missing module means no answer, not an error", "except ImportError:\n        return None\n" in src, True)
 fn = src[src.index("def instant_answer(q: str)"):src.index("def answer(q: str)")]
 check("the rates are read through the cache, only for a currency-shaped query, and passed in",

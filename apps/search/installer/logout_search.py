@@ -760,6 +760,15 @@ def data_gb(base: str) -> float | None:
         return None
 
 
+def use_map_file(base: str) -> None:
+    """LOGOUT_NEARMAP for native_host.near_map: the Nearby box's map file, when that add-on is installed. Both ways a page
+    reaches this computer need it: the browser extension (host_run) and a paired device (peer_run)."""
+    try:
+        os.environ.update({k: v for k, v in install.addon_env(base, release_ptr.current_id(base)).items() if k == "LOGOUT_NEARMAP"})
+    except Exception as e:  # noqa: BLE001 - the box shows without a map; stderr, because host_run's stdout is the browser's
+        print(f"map file: not used ({type(e).__name__})", file=sys.stderr)
+
+
 def peer_run(a) -> int:
     import asyncio
     base = os.path.abspath(a.dest)
@@ -776,10 +785,7 @@ def peer_run(a) -> int:
         say(f"peer: not started ({e}); other devices cannot pair with this engine, searches on this computer are unaffected")
         return 1
     import native_host as nh
-    try:                                                 # the Nearby box's map file, when that add-on is installed
-        os.environ.update({k: v for k, v in install.addon_env(base, release_ptr.current_id(base)).items() if k == "LOGOUT_NEARMAP"})
-    except Exception as e:  # noqa: BLE001 - the box shows without a map
-        say(f"map file: not used ({type(e).__name__})")
+    use_map_file(base)
 
     def details() -> dict:
         return {"engine": nh.friendly_name(), "ip": nh.lan_ip(), "via": "",
@@ -1421,6 +1427,7 @@ def host_run(a) -> None:
     import native_host as nh
     os.environ.setdefault("LOGOUT_SETTINGS", os.path.join(base, "state", "settings.json"))   # the page's settings, shared with the engine
     out = nh.private_stdout()
+    use_map_file(base)
 
     def details() -> dict:
         return {"engine": nh.friendly_name(), "ip": nh.lan_ip(), "via": "",
