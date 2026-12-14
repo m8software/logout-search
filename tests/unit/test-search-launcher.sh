@@ -60,6 +60,14 @@ out=$(run engine --check-imports 2>"$tmp/check-imports.err"); rc=$?
 "$PY" -c "import json,sys; d=json.loads(sys.argv[1]); assert 'search_api.py' in d['engine_files'] and 'ranker.json' in d['engine_files']" "$out" 2>/dev/null \
     && ok "engine --check-imports names the libraries and finds search_api.py + ranker.json in the engine folder (rc=$rc here: the libraries may be absent on this machine)" || bad "check-imports" "$out" "stderr: $(head -c 600 "$tmp/check-imports.err")"
 
+# Windows has no list of time zones: the program brings its own, and the check says so when it does not (v0.4.58 on Windows had no
+# answer to "what time is it in tokyo"). -S leaves site-packages out, so tzdata is absent whatever this machine has.
+out=$("$PY" -S "$L" engine --check-imports 2>/dev/null)
+grep -q '"timezones": "MISSING' <<<"$out" && ok "without tzdata the bundle's check fails, although this system has a time zone list" || bad "timezones check" "$out"
+for f in "$REPO_ROOT"/apps/search/{installer/bundle,docker}/requirements.txt; do
+    grep -q '^tzdata==' "$f" || bad "tzdata is not installed by $f"; done
+grep -q '"--collect-all", "tzdata"' "$REPO_ROOT/apps/search/installer/bundle/build.py" && ok "the bundle collects tzdata's files" || bad "build.py does not collect tzdata"
+
 
 # setup: what a double-click runs. --print shows the steps and changes nothing
 out=$(on linux setup --print 2>&1); rc=$?

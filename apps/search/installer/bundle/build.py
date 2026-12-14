@@ -51,11 +51,11 @@ ENGINE_FILES = [n for n in _engine_list() if not n.endswith("/")]
 ENGINE_DIRS = [n.rstrip("/") for n in _engine_list() if n.endswith("/")]
 # the collectors `start` runs beside the engine (news, scores, weather), shipped on disk like the engine's own files.
 # sports_personal.py is not part of the public copy and never shipped: sports.py runs on the cleared open sources without it
-NEWS_FILES = ["poller.py", "sports.py", "wxall.py", "fx.py", "newsdb.py", "schema-sqlite.sql", "feeds-public.tsv"]
+NEWS_FILES = ["poller.py", "sports.py", "wxall.py", "fx.py", "recalls.py", "newsdb.py", "schema-sqlite.sql", "feeds-public.tsv"]
 # analysed with the launcher so every library and standard-library module they import is in the bundle
 ANALYSED = [os.path.join(INSTALLER, "logout_search.py"), os.path.join(ENGINE, "search_api.py"), os.path.join(ENGINE, "native_host.py"),
             os.path.join(ENGINE, "rtc_peer.py"), os.path.join(ENGINE, "av_absent.py"), os.path.join(INSTALLER, "install.py"), os.path.join(RELEASE, "update_fetch.py"), os.path.join(RELEASE, "update_apply.py"),
-            os.path.join(INSTALLER, "autoupdate.py"), os.path.join(INSTALLER, "selftest.py"), os.path.join(INSTALLER, "doctor.py"), os.path.join(INSTALLER, "firstrun.py"), os.path.join(INSTALLER, "mcp_server.py")] + [os.path.join(NEWS, f) for f in ("poller.py", "sports.py", "wxall.py", "fx.py", "newsdb.py")]
+            os.path.join(INSTALLER, "autoupdate.py"), os.path.join(INSTALLER, "selftest.py"), os.path.join(INSTALLER, "doctor.py"), os.path.join(INSTALLER, "firstrun.py"), os.path.join(INSTALLER, "mcp_server.py")] + [os.path.join(NEWS, f) for f in ("poller.py", "sports.py", "wxall.py", "fx.py", "recalls.py", "newsdb.py")]
 ICON = os.path.join(HERE, "logout-search.ico")
 COLLECT_ALL = ["onnxruntime", "tokenizers", "tantivy",
                "aiortc", "aioice", "pylibsrtp", "google_crc32c", "qrcode"]      # the peer (other devices pair through it)
@@ -114,7 +114,7 @@ def pyinstaller(stage: str, work: str, dist: str) -> None:
             "--add-data", f"{os.path.join(stage, 'engine')}{os.pathsep}engine",
             "--add-data", f"{os.path.join(stage, 'news')}{os.pathsep}news", "--paths", NEWS,
             "--hidden-import", "feedparser", "--hidden-import", "defusedxml.ElementTree", "--hidden-import", "certifi", "--hidden-import", "zstandard",
-            "--collect-data", "certifi",
+            "--collect-data", "certifi", "--hidden-import", "tzdata", "--collect-all", "tzdata",
             "--add-data", f"{os.path.join(stage, 'version.txt')}{os.pathsep}.",
             "--hidden-import", "numpy", "--hidden-import", "websockets",
             "--exclude-module", "av"]               # PyAV is FFmpeg (GPL codecs): never in the bundle, av_absent.py stands in

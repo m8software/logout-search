@@ -28,6 +28,7 @@ import datetime as dt
 import math
 import re
 
+import calc_answers
 import date_answers
 
 # ---------------------------------------------------------------------------------------------- numbers
@@ -472,9 +473,35 @@ _PLACE_TIME = re.compile(r"^(?:current |local )?(.+?) time(?: right now| now)?$"
 _TIME_CONV = re.compile(r"^(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s+(?:in\s+)?(.+?)\s+(?:to|in|into)\s+(.+?)(?: time)?$")
 
 
+_TIME_DIFF = re.compile(r"^(?:what(?:'s| is) (?:the )?)?(?:time|hour) difference (?:between |from )?(.+?) (?:and|to|vs|versus) (.+)$"
+                        r"|^how many hours (?:ahead|behind|apart) (?:is |are )?(.+?) (?:from|of|and|to|than) (.+)$")
+
+
+_UPPER = frozenset("uk usa us uae nyc la sf dc nz gmt utc est edt cst cdt mst mdt pst pdt bst cet ist jst".split())
+
+
+def time_difference(s: str, now: dt.datetime) -> dict | None:
+    """"time difference between new york and london": by the clocks as they are today (summer time moves on different dates)."""
+    m = _TIME_DIFF.match(s)
+    a, b = (m.group(1) or m.group(3), m.group(2) or m.group(4)) if m else (None, None)
+    za, zb = (_zone(a), _zone(b)) if m else (None, None)
+    if not za or not zb:
+        return None
+    ta, tb = now.astimezone(za), now.astimezone(zb)
+    mins = int((tb.utcoffset() - ta.utcoffset()).total_seconds() // 60)
+    h, r = divmod(abs(mins), 60)
+    size = " ".join(x for x in (f"{h} hour{'' if h == 1 else 's'}" if h else "", f"{r} minutes" if r else "") if x)
+    pa, pb = (" ".join(w.upper() if w in _UPPER else w.capitalize() for w in x.split()) for x in (a, b))
+    return {"answer": size or "No difference", "title": f"{pb} is {'ahead of' if mins > 0 else 'behind'} {pa}" if mins else f"{pa} and {pb} share the time",
+            "detail": f"{pa} {_clock(ta)} {_abbr(ta)} · {pb} {_clock(tb)} {_abbr(tb)} · {_day(tb)} · as of today", "question": "time"}
+
+
 def time_answer(q: str, now: dt.datetime | None = None) -> dict | None:
     s = re.sub(r"\s+", " ", q.strip().lower().rstrip("?").strip())
     now = now or dt.datetime.now(dt.timezone.utc)
+    d = time_difference(s, now)
+    if d:
+        return d
     m = _TIME_CONV.match(s)
     if m:
         h, mi, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").replace(".", "")
@@ -684,7 +711,7 @@ def instant(q: str, now: dt.datetime | None = None, rates: dict | None = None) -
     if not q or len(q) > 120:
         return None
     for f in (convert, lambda s: time_answer(s, now), lambda s: currency(s, rates, now), lambda s: date_answers.answer(s, now),
-              calculate):
+              calc_answers.answer, calculate):
         try:
             a = f(q)
         except Exception:                           # an answer is extra: never fail the search over it

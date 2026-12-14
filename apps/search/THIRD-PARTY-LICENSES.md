@@ -48,6 +48,7 @@ Pulled in by those:
 | PyYAML | 6.0.3 | MIT | 2017-2021 Ingy döt Net; 2006-2016 Kirill Simonov |
 | tqdm | 4.70.1 | MPL-2.0 AND MIT | 2013 noamraph and tqdm developers |
 | typing_extensions | 4.16.0 | PSF-2.0 | Python Software Foundation |
+| tzdata | 2025.2 | Apache-2.0 (the data itself is public domain) | Python Software Foundation; IANA time zone database |
 
 Bundled shared libraries:
 
@@ -146,6 +147,13 @@ files on a schedule; a search reads the local copy and never causes a request.
 | Last spring and first fall freeze dates (10, 50 and 90 percent, 32 F and 28 F) and season length for 6,535 US stations, shipped as `serve/api/frost_normals.tsv.gz` (built by `tools/build_frost_normals.py`) | NOAA NCEI, 1991-2020 U.S. Climate Normals, annual/seasonal by-station, `ncei.noaa.gov/data/normals-annualseasonal/1991-2020` | US government work, public domain in the United States (17 U.S.C. 105) | "NOAA station <name>" and "1991-2020 U.S. Climate Normals" on the box |
 | Airport names, codes, towns and positions | OurAirports `airports.csv` (ourairports.com/data) | Public domain (the project's own dedication) | none required |
 | On-time record by flight number (monthly, about two months late) | Bureau of Transportation Statistics, Marketing Carrier On-Time Performance, `transtats.bts.gov/PREZIP` | US government work, public domain in the United States (17 U.S.C. 105) | "Bureau of Transportation Statistics", linked, on the card |
+
+## Word definitions (the `words` add-on, `words.sqlite`)
+
+Built by `tools/build_words.py` and read by `serve/api/word_answers.py` (`SEARCH_WORDS`). Open English WordNet 2025
+(<https://en-word.net/>), Copyright (c) 2019-present The Open English WordNet Team, CC BY 4.0. Derived from Princeton WordNet 3.1,
+Copyright 2011 by Princeton University, under the WordNet License (both texts: `release/licenses/`). Changed: selected and stored
+in a new layout; the definitions' wording is unchanged. Credit shown with every definition: "Open English WordNet, CC BY 4.0".
 
 ## Scripture passages (the `scripture` add-on, `scripture.sqlite`)
 

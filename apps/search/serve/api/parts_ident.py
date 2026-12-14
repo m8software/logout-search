@@ -119,8 +119,8 @@ ContentParts.put = _put
 # run time, by whoever computes a fingerprint: the engine (install() below, called from stage_parts.py) and twin/fp_head.py. Without it, turning the
 # loop on moves the builder's fingerprint (every stored answer becomes "another engine's") and turning it off moves it back: no rollback.
 # SEARCH_SCRIPTURE (2026-12-08) is here for the same reason: the passage card is drawn per request beside the stored answer, and an engine
-# given the scripture file must still read the answers a builder without it stored.
-FP_EXEMPT = ("SEARCH_READSET", "SEARCH_READSET_DEMOTE", "SEARCH_IDENT", "SEARCH_PROVCHECK", "SEARCH_SCRIPTURE")
+# given the scripture file must still read the answers a builder without it stored. SEARCH_WORDS (2026-12-14): the same, for word definitions.
+FP_EXEMPT = ("SEARCH_READSET", "SEARCH_READSET_DEMOTE", "SEARCH_IDENT", "SEARCH_PROVCHECK", "SEARCH_SCRIPTURE", "SEARCH_WORDS")
 
 
 def exempt_flags_from_fingerprint() -> None:

@@ -200,6 +200,14 @@ def render(body: dict, limit: int) -> str:
         if v.get("credit") or v.get("url"):
             rows.append("Source: " + " ".join(x for x in (_one_line(v.get("credit")), v.get("url") or "") if x))
         out.append("\n".join(rows))
+    rc = body.get("recalls") or {}
+    if rc.get("items"):                          # product recall notices: what matches, never "not recalled"
+        rows = [f"Product recall notices ({rc.get('total')} match), newest first:"]
+        for i in rc["items"][:3]:
+            rows.append(f"- {_one_line(i.get('date'))}: {_one_line(i.get('title'))}" + (f" ({_one_line(i['units'])})" if i.get("units") else "")
+                        + (f". {_one_line(i['remedy'])}" if i.get("remedy") else "") + f" {i.get('url') or ''}")
+        rows.append(f"Source: {_one_line(rc.get('source'))}. {_one_line(rc.get('scope'))}")
+        out.append("\n".join(rows))
     news = [n for n in (body.get("news") or []) if n.get("title") and n.get("url")][:5]
     if news:
         rows = ["Recent news:"]

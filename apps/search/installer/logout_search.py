@@ -195,6 +195,28 @@ def run_engine() -> None:
     runpy.run_path(os.path.join(d, "search_api.py"), run_name="__main__")
 
 
+def own_timezones() -> str:
+    """"ok" when the program carries the time zones itself. The system's list is left out of the look-up: Windows has none, and on
+    Linux it would hide that the bundle's is missing."""
+    import zoneinfo
+    was = zoneinfo.TZPATH
+    try:
+        zoneinfo.reset_tzpath(to=[])
+        for z in ("Asia/Tokyo", "America/New_York"):
+            zoneinfo.ZoneInfo.no_cache(z)
+        if engine_dir() not in sys.path:
+            sys.path.insert(0, engine_dir())
+        import instant_answers                           # it answers None on any error, so a missing list never showed: ask it
+        for q in ("what time is it in tokyo", "when is easter 2027"):
+            if not instant_answers.instant(q):
+                return f"MISSING (no answer to {q!r})"
+        return "ok"
+    except Exception as e:  # noqa: BLE001
+        return f"MISSING ({type(e).__name__})"
+    finally:
+        zoneinfo.reset_tzpath(to=was)
+
+
 def check_imports() -> int:
     """The libraries the engine needs, with versions: proves a bundle carries them."""
     out = {}
@@ -230,6 +252,7 @@ def check_imports() -> int:
         out["mod_update_engine_dir"] = "ok" if _ua._engine_dir() else "MISSING (no tv_open.py beside update_apply)"
     except Exception as e:  # noqa: BLE001
         out["mod_update_engine_dir"] = f"MISSING ({type(e).__name__})"
+    out["timezones"] = own_timezones()
     out["engine_dir"] = engine_dir()
     out["engine_files"] = sorted(f for f in os.listdir(engine_dir()) if f.endswith((".py", ".json"))) if os.path.isdir(engine_dir()) else []
     print(json.dumps(out, indent=1, sort_keys=True))

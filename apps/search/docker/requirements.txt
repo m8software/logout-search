@@ -5,3 +5,4 @@ feedparser==6.0.12
 defusedxml==0.7.1
 zstandard==0.25.0
 certifi==2026.10.23
+tzdata==2025.2

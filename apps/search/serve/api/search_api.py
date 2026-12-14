@@ -3592,6 +3592,9 @@ ORDER BY start_utc LIMIT 60""", row=ns.row_with(**{"2": ns.epoch_dt, "12": ns.fr
 FROM standings WHERE league = :l AND (:g IS NULL OR grp = :g) ORDER BY grp, rank""",
                 row=ns.row_with(**{"11": ns.from_json}))
     ns.register(FX_SQL, FX_SQL)
+    ns.register(RECALLS_SQL, RECALLS_SQL)
+    ns.register(RECALLS_NEW_SQL, RECALLS_NEW_SQL)
+    ns.register(RECALLS_AT_SQL, RECALLS_AT_SQL)
     ns.register(WEATHER_SQL, "SELECT payload, source, updated FROM weather WHERE place = 'home'",
                 row=ns.row_with(**{"0": ns.from_json, "2": ns.epoch_dt}))
     ns.register(WX_ALERTS_SQL, """SELECT event, severity, headline, ends, same, poly FROM wx_alerts
@@ -4014,6 +4017,24 @@ def flight_ontime_card(q: str) -> dict | None:
 # scripture add-on (SEARCH_SCRIPTURE=<scripture.sqlite>, tools/build_scripture.py); an engine without the file or the
 # module has no such card. Every version of the passage goes out in the one reply; the page switches between them.
 SCRIPTURE_PATH = os.environ.get("SEARCH_SCRIPTURE", "").strip()
+# Word definitions (word_answers.py): the `words` add-on, Open English WordNet. No file, no definitions.
+WORDS_PATH = os.environ.get("SEARCH_WORDS", "").strip()
+_words_store: list = []
+
+
+def word_answer(q: str) -> dict | None:
+    if not WORDS_PATH:
+        return None
+    try:
+        import word_answers
+        if word_answers.parse(q) is None and word_answers.parse_related(q) is None and word_answers.parse_spelling(q) is None:
+            return None
+        if not _words_store:
+            _words_store.append(word_answers.Store(WORDS_PATH))
+        return word_answers.answer(q, _words_store[0])
+    except Exception as e:                              # a missing or bad file costs the definition, never the other answers
+        print(f"words: {type(e).__name__}", file=sys.stderr, flush=True)
+        return None
 _scripture_store: list = []
 
 
@@ -4045,8 +4066,30 @@ FROM standings WHERE league = %(l)s AND (%(g)s::text IS NULL OR grp = %(g)s) ORD
 # file's fx_rates table. SQLite only, like the standings: with SEARCH_NEWS_BACKEND=postgres there are no rates
 # and so no currency answer.
 FX_SQL = "SELECT currency, per_eur, as_of, fetched FROM fx_rates"
+# CPSC recall notices, kept by the news poller (news/recalls.py). A year asked is the notice's, or a word of it.
+_RECALL_COLS = "r.date, r.title, r.product, r.hazard, r.remedy, r.units, r.url, count(*) OVER ()"
+_RECALL_YEAR = "(:y IS NULL OR r.date LIKE :y || '-%' OR r.title LIKE '%' || :y || '%' OR r.product LIKE '%' || :y || '%')"
+RECALLS_SQL = (f"SELECT {_RECALL_COLS} FROM recalls_fts f JOIN recalls r ON r.id = f.rowid WHERE recalls_fts MATCH :m AND {_RECALL_YEAR} "
+               "ORDER BY r.date DESC, r.id DESC LIMIT 3")
+RECALLS_NEW_SQL = f"SELECT {_RECALL_COLS} FROM recalls r WHERE {_RECALL_YEAR} ORDER BY r.date DESC, r.id DESC LIMIT 3"
+RECALLS_AT_SQL = "SELECT value FROM recalls_state WHERE key = 'fetched'"
 if NEWS_BACKEND == "sqlite":          # every news/weather/sports statement is defined by here
     _register_news_sqlite()
+
+
+def recall_card(q: str) -> dict | None:
+    """The recall notices a search asks about (recall_answers.py), or None: not asked, none match, no table, or old data."""
+    if NEWS_BACKEND != "sqlite":
+        return None
+    import recall_answers
+    asked = recall_answers.parse(q)
+    if asked is None:
+        return None
+    year = str(asked["year"]) if asked["year"] else None
+    rows = (_news_rows(RECALLS_SQL, {"m": recall_answers.match(asked["words"]), "y": year}) if asked["words"]
+            else _news_rows(RECALLS_NEW_SQL, {"y": year}))
+    at = _news_rows(RECALLS_AT_SQL, {}) if rows else []
+    return recall_answers.card(asked, [tuple(r)[:7] for r in rows], int(rows[0][7]), float(at[0][0]), time.time()) if at else None
 
 
 def fx_rates() -> dict | None:
@@ -7651,6 +7694,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self.log_message("scripture failed: %s", type(e).__name__)
                 passage = None
+            try:                                            # CPSC recall notices, from the news file
+                with stage("recalls"):
+                    recalled = recall_card(q) if len(q) >= 6 else None
+            except Exception as e:
+                self.log_message("recalls failed: %s", type(e).__name__)
+                recalled = None
             try:                                            # NFL/NBA team named (no page asks ESPN)
                 with stage("espn"):
                     espn = (cached(("espn", q.lower()), lambda: [browser_scores(q) if len(q) >= 3 else None])[0] if want
@@ -7679,7 +7728,7 @@ class Handler(BaseHTTPRequestHandler):
                 with stage("answer"):
                     # a sum, a unit conversion or the time somewhere: computed here, never cached (the
                     # time moves), and it takes the answer box before a Wikidata fact
-                    ans = instant_answer(q) or almanac_answer(q) or state_alerts_answer(q) or cached(("answer", q.lower()), lambda: [answer(q)])[0]
+                    ans = instant_answer(q) or almanac_answer(q) or state_alerts_answer(q) or word_answer(q) or cached(("answer", q.lower()), lambda: [answer(q)])[0]
                     ans = ans if ans and ans.get("answer") else (cached(("facts", q.lower()), lambda: [facts_card(q)])[0] or ans)  #
                     if FACTS_OVER_BOX and ans and ans.get("question") in FACTS_OVER:                                          #
                         ans = prefer_facts(ans, cached(("facts", q.lower()), lambda: [facts_card(q)])[0])
@@ -7718,7 +7767,7 @@ class Handler(BaseHTTPRequestHandler):
             body = {"suggest": sug, "phrases": phrases, "results": shown,
                     "shop": shop, "confident": conf, "card": card,
                     "news": latest, "news_hot": got_news.get("hot", False), "news_more": got_news.get("more", False), "mine": got_news.get("mine") or [], "answer": ans,
-                    "games": games, "standings": table, "no_game": no_game, "espn": espn, "weather": wx, "flights": flights, "ontime": ontime, "scripture": passage, "place": place, "kinds": kinds,
+                    "games": games, "standings": table, "no_game": no_game, "espn": espn, "weather": wx, "flights": flights, "ontime": ontime, "scripture": passage, "recalls": recalled, "place": place, "kinds": kinds,
                     "ms": ms, "stages": st, "intent": intent, "local": local, "suggest_lead": lead, **sig}
             try:
                 data = json.dumps(body).encode()
@@ -7822,7 +7871,7 @@ def startup_warm() -> bool:
         # cold pages of the big postings files cost the +142-198 s requests of 1.8-5 s on buildbox (wiki 1.8 s, sites 2.0 s: T1, 2026-11-17)
         small_a = [r for r in small if r[2] <= (100 << 20)]
         small_b = [r for r in small if r[2] > (100 << 20)]       # signals.bin, the wiki term dictionary: after the codes when the room is short
-        for envn in ("SEARCH_SE_INDEX", "SEARCH_WIKILINKS", "SEARCH_CARDLINKS", "SEARCH_SITENAV", "SEARCH_SCRIPTURE"):      # the add-ons beside the release: the first how-to question read the
+        for envn in ("SEARCH_SE_INDEX", "SEARCH_WIKILINKS", "SEARCH_CARDLINKS", "SEARCH_SITENAV", "SEARCH_SCRIPTURE", "SEARCH_WORDS"):      # the add-ons beside the release: the first how-to question read the
             ap = os.environ.get(envn, "").strip()                                                    # Stack Exchange index cold, 1-1.8 s of waiting (buildbox, 2026-11-18)
             try:
                 asz = os.path.getsize(ap) if ap else 0

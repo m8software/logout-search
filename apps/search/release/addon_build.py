@@ -30,6 +30,13 @@ sys.path.insert(0, HERE)
 import install as inst  # noqa: E402
 import hf_dataset  # noqa: E402  (sign())
 
+
+def _licence(name: str) -> str:
+    """A licence text of release/licenses/, for a notice that must carry it whole (WordNet's asks for it on every copy)."""
+    with open(os.path.join(HERE, "licenses", name), encoding="utf-8") as f:
+        return "\n".join(ln.rstrip() for ln in f).strip()
+
+
 CC_BY_SA = ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/")
 DEFAULTS = {
     "wikilinks": {
@@ -82,6 +89,16 @@ DEFAULTS = {
         "notice": ("Contains data from Wikidata (https://www.wikidata.org), available under the Creative Commons CC0 1.0 Universal "
                    "public domain dedication. Changes: the chosen identifier fields joined to English Wikipedia titles and made "
                    "into addresses by Logout (tools/card-links.py). This file is shared under CC0 1.0."),
+    },
+    "words": {
+        "title": "Word definitions (words.sqlite)",
+        "description": "110,000 English words with their definitions, pronunciation and irregular forms, for \"define ...\" searches, and their synonyms and opposites. "
+                       "Built by tools/build_words.py.",
+        "licence": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+        "notice": ("Open English WordNet 2025 (https://en-word.net/), Copyright (c) 2019-present The Open English WordNet Team, CC BY 4.0. "
+                   "Derived from Princeton WordNet 3.1, Copyright 2011 by Princeton University, under the WordNet License; both provided as is, "
+                   "without warranty. Changes: definitions, pronunciations, irregular forms, synonyms and opposites selected and stored in a new layout by Logout "
+                   "(tools/build_words.py); their text is unchanged.\n\n" + _licence("WNDB_License-OEWN.txt")),
     },
     "scripture": {
         "title": "Scripture passages (scripture.sqlite)",
