@@ -771,7 +771,8 @@ def purge_dangling_refs(rel_dir: str, rec=None) -> dict:
 
 # The licence line of a file add-files.tsv adds, where its folder's line would say something untrue of it: the fp32 reranker is the fine-tuned
 # model as trained, not the int8 file beside it (Apache-2.0 asks that a changed file says what was changed).
-ADDED_FILE_LICENCES = {"models/rerank-turbo/model.onnx": "Apache-2.0 (jina-reranker-v1-turbo-en, Jina AI; modified: fine-tuned by M8 Software)"}
+ADDED_FILE_LICENCES = {"models/rerank-turbo/model.onnx": "Apache-2.0 (jina-reranker-v1-turbo-en, Jina AI; modified: fine-tuned by M8 Software)",
+                       "areas.sqlite": "public domain (US Census Bureau cartographic boundary files: county, township and place outlines)"}
 
 
 def _licence_for(rel: str, prev_licences: dict[str, str]) -> str:

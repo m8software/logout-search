@@ -7,6 +7,7 @@ from stage_parts import _pcheck
 import contextvars
 import datetime as dt
 import gov_state
+import outlines
 import json
 import os
 from stage_parts import part_run
@@ -3018,11 +3019,49 @@ _HOME_NOT = re.compile(r"\b(county|counties|city of|township|borough|parish|fede
                        r"citizenship|naturali[sz]ation|green card|fafsa|student loans?|usps|postal|post office|"
                        r"veterans? (?:affairs|benefits)|va benefits)\b")
 
+# The release's outlines: the county and township a point is really in. Without the file, or with ?drop=outlines,
+# the older rule answers: the nearest Census town. The point is looked up in this process and never logged.
+_outlines = False                                    # False: not opened yet; None: this release has none
+
+def release_outlines():
+    global _outlines
+    if _outlines is False:
+        try:
+            _outlines = outlines.load(os.path.join(RELEASE_DIR, outlines.FILE))
+        except Exception as e:                       # a damaged file must not stop the engine: the older rule answers
+            print(f"outlines: {type(e).__name__}: {e}", flush=True)
+            _outlines = None
+        print(f"outlines: {'on' if _outlines else 'none in this release'}", flush=True)
+    return None if "outlines" in _drop.get() else _outlines
+
+_point_areas: dict = {}
+
+def point_area(pt) -> dict | None:
+    """outlines.Outlines.at for a point, cached per ~100 m (what near= is rounded to); None without outlines. {} where
+    the file has no answer: at sea or abroad."""
+    o = release_outlines()
+    if o is None:
+        return None
+    key = (round(pt[0], 3), round(pt[1], 3))
+    if key not in _point_areas:
+        try:
+            a = o.at(*key) or {}
+        except Exception as e:                       # never let the lookup break a search
+            print(f"point_area: {type(e).__name__}", flush=True)
+            return None
+        if len(_point_areas) > 10000:
+            _point_areas.clear()
+        _point_areas[key] = a
+    return _point_areas[key]
+
 _point_states: dict = {}
 
 def point_state(pt) -> str | None:
-    """The US state of a point: its nearest Census town of WX_NEAREST_MIN_POP people or more within ~40 km; None at
+    """The US state of a point, from the outlines; in a release without them its nearest Census town of WX_NEAREST_MIN_POP people or more within ~40 km; None at
     sea, abroad, or without the weather's towns. Cached per ~1 km."""
+    area = point_area(pt)
+    if area is not None:
+        return area["state"] if area and area["state"] in set(US_STATES.values()) else None
     key = (round(pt[0], 2), round(pt[1], 2))
     if key not in _point_states:
         st = None
@@ -3089,7 +3128,11 @@ _LOCAL_TASK = re.compile(r"\b(trash|garbage|recycling|recycle|bulk (?:item|trash
 _point_towns: dict = {}
 
 def point_town(pt) -> tuple[str, str, str] | None:
-    """(name, state, county) of a point's nearest Census town of WX_NEAREST_MIN_POP or more; cached per ~1 km."""
+    """(name, state, county) of the town that governs a point, from the outlines; the name is "" where only the county
+    governs. In a release without them: its nearest Census town of WX_NEAREST_MIN_POP or more, cached per ~1 km."""
+    area = point_area(pt)
+    if area is not None:
+        return (area["town"] or "", area["state"], area["county"]) if area else None
     key = (round(pt[0], 2), round(pt[1], 2))
     if key not in _point_towns:
         row = None
@@ -3108,7 +3151,7 @@ def local_domains(town: tuple[str, str, str]) -> list[str]:
     name, state, county = town
     m = local_map()
     cty = re.sub(r"\s+(county|parish|borough|census area|municipality)$", "", (county or "").strip(), flags=re.I)
-    out = list(m["city"].get(gov_state.local_key(state, name), []))
+    out = list(m["city"].get(gov_state.local_key(state, name), [])) if name else []
     out += [d for d in m["county"].get(gov_state.local_key(state, cty), []) if d not in out] if cty else []
     return out
 

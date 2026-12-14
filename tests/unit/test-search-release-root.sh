@@ -69,6 +69,7 @@ os.makedirs(f"{tmp}/base/releases/r2/vectors/x")
 rr.forget()
 os.environ["SEARCH_RELEASE_DIR"] = base
 os.environ["SEARCH_SEM_IVF"] = f"{base}/current/vectors/x"
+import outlines   # as gov_state below
 import gov_state   # a plain top-level import of search_api; loaded while api/ is on the path, so only release_root takes the by-file fallback
 sys.path.remove(sys.argv[1])
 sys.modules.pop("release_root")

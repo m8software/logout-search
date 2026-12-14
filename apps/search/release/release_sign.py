@@ -67,8 +67,11 @@ DAILY_MUTABLE_FILES = ["registry.sqlite", "lookup.sqlite", "facts.sqlite", "pict
 # models/rerank-turbo/model.onnx (owner 2026-12-09): the fp32 reranker. The program loads only this file since and every published
 # release held only model_int8.onnx, so no install could take a newer program (v0.4.54's install tests failed for it). The bytes are
 # indexhost's ce-st3-fp32/model.onnx, the model every engine and builder already runs (docs/internal/reranker-determinism.md).
+# areas.sqlite (owner 2026-12-11): the state, county and township outlines (US Census 2025, public domain), made by
+# tools/outlines/build_outlines.py. Every engine and builder must run the code that knows the file before a release holds it.
 # signer.json can override it ("daily_added_files": {} turns it off).
-DAILY_ADDED_FILES = {"models/rerank-turbo/model.onnx": "d6a75115df7897eeddab1ed8c4ad0977b31802a8ac75a9685623488227b1e6e9"}
+DAILY_ADDED_FILES = {"models/rerank-turbo/model.onnx": "d6a75115df7897eeddab1ed8c4ad0977b31802a8ac75a9685623488227b1e6e9",
+                     "areas.sqlite": "fd375733f516213a8b052a87b4acc510033be29c2bdbb447997d147ec1aa4513"}
 
 
 class SignerError(Exception):

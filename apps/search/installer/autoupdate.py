@@ -49,10 +49,12 @@ import os
 import random
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
 import urllib.request
 
 REPO = "m8software/logout-search"
@@ -69,6 +71,8 @@ CHANNELS = ("stable", "beta")
 INBOX_CEILING_S = 6 * 3600               # the longest ONE look waits for the engine to take in an answers part (then: "not yet", never off)
 INBOX_STALL_S = 1800                     # ... or the engine making no progress (the store file not growing) for this long: "not yet"
 PENDING_RECHECK_S = 900                  # a take-in that is "not yet" is looked at again this often
+NETWORK_RETRY_S = 15 * 60                # retry sooner when every part of a check failed on the network
+NETWORK_RETRY_MAX = 4                    # up to 4 short retries (1 h), then wait for the next night window
 OLD_TIMEOUT_WHY = "the engine had not taken in the answers parts after"     # v0.4.24-v0.4.25 switched the answers off for this (buildbox, 2026-11-16)
 ASSETS = {"win32": "logout-search-setup.exe", "linux": "logout-search-linux-x86_64.tar.gz",
           "darwin": "logout-search-macos-arm64.tar.gz"}
@@ -113,6 +117,9 @@ def due(s: dict, now: float, started: float) -> bool:
         return False
     if s.get("followup"):
         return True                                        # a program update in the night window: the rest of the night's check now
+    nr = s.get("network_retry")
+    if isinstance(nr, dict) and now >= float(nr.get("at") or 0):
+        return True                                        # every part failed on a network error: try again soon
     last = float(s.get("last_check") or 0)
     if now - last >= OVERDUE_S:
         return True
@@ -686,6 +693,42 @@ def heal(data: str, s: dict) -> None:
     s["rollback"] = dict(s["rollback"], healed=int(time.time()), result=str(s["rollback"].get("result") or "") + " (healed: fetched again)")
 
 
+_NETWORK_ERR_RE = re.compile(
+    r"getaddrinfo failed"
+    r"|temporary failure in name resolution"
+    r"|name or service not known"
+    r"|nodename nor servname provided"
+    r"|network is unreachable"
+    r"|no route to host"
+    r"|host is unreachable"
+    r"|connection refused"
+    r"|connection reset"
+    r"|connection timed out"
+    r"|timed out"
+    r"|urlopen error"
+    r"|couldn't resolve host"
+    r"|could not resolve host"
+    r"|failed to connect",
+    re.IGNORECASE,
+)
+_NON_NETWORK_ERR_RE = re.compile(
+    r"http error [45]\d\d|signature|sha256|checksum|self-test|no update path",
+    re.IGNORECASE,
+)
+
+
+def is_network_error(exc: BaseException | None, why: str = "") -> bool:
+    """True when an update part failed solely on a network/DNS/connect error, not a refusal or self-test."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return False
+    if isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, socket.gaierror)):
+        return True
+    text = f"{exc or ''} {why or ''}"
+    if _NON_NETWORK_ERR_RE.search(text):
+        return False
+    return bool(_NETWORK_ERR_RE.search(text))
+
+
 # ================================================================================================ one check
 def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, program: list, source: str, pubkey: str,
           fetch=None, opener=None, runner=subprocess.run, now=None, port: int | None = None, has_se: bool = False,
@@ -701,6 +744,7 @@ def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, progr
     save(data, dict(s, last_result="checking now (started " + time.strftime("%H:%M", time.localtime(s["last_check"])) + ")"))
     ch = channel_of(s)
     result, act = [], None
+    part_net_err = {}
     # 1. an answers part that was "not yet": look at it again (waits while the engine makes progress); only a real failure
     #    switches the answers off
     if isinstance(s.get("lists_pending"), dict):
@@ -709,6 +753,7 @@ def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, progr
             back = lists_verify(data, s, s["lists_pending"].get("version"), port=port, platform=platform, program=program, has_se=has_se,
                                 run=selftest_run, wait=wait, runner=runner)
             if back:
+                s.pop("network_retry", None)
                 s["last_result"] = "answers file failed its self-test: switched off"
                 save(data, s)
                 return back
@@ -732,6 +777,7 @@ def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, progr
         before = current_release(data)
         d = data_update(data, program, source, pubkey, platform, runner, channel=ch, skip=failed_list(s, "data"))
         s["data"] = d
+        part_net_err["data"] = False
         if d["action"] == "restart":
             result.append(f"data -> {d.get('release')}")
             act = act or "restart"
@@ -740,22 +786,26 @@ def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, progr
             s["followup"] = True                       # the program is looked at once this release has started and passed its test
     except Exception as e:  # noqa: BLE001
         s["data"] = {"action": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
+        part_net_err["data"] = is_network_error(e, s["data"]["why"])
         result.append("data update failed")
     if s.get("addons", True) is not False:            # "addons": false in the state file: none installed for you
         try:
             a = addons_update(data, program, source, pubkey, platform, runner)
             s["addon_result"] = a
             if a["action"] == "restart":
+                part_net_err["addons"] = False
                 result.append("add-ons " + ", ".join(a["installed"]))
                 act = act or "restart"
                 if not s.get("verify"):                # a data release's test covers the add-ons it restarts with
                     begin_verify(s, "addons", None, ",".join(a["installed"]), names=a["installed"])
         except Exception as e:  # noqa: BLE001
             s["addon_result"] = {"action": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
+            part_net_err["addons"] = is_network_error(e, s["addon_result"]["why"])
             result.append("add-on update failed")
         try:
             li = lists_update(data, program, source, platform, runner, channel=ch, skip=failed_list(s, "lists"))
             s["lists_result"] = li
+            part_net_err["lists"] = False
             if li.get("lists") == "skipped":           # answers not taken in is an error, never "up to date"
                 result.append(f"ERROR lists skipped: {li.get('why')}"[:200])
             if li.get("lists") == "fetched":
@@ -773,18 +823,32 @@ def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, progr
                         act = back
         except Exception as e:  # noqa: BLE001
             s["lists_result"] = {"lists": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
+            part_net_err["lists"] = is_network_error(e, s["lists_result"]["why"])
             result.append("lists update failed")
     if act is None:
         try:
             p = program_update(base, platform, mine, app_dir, latest_release(fetch, ch), opener, runner, skip=program_skip(s, current_release(data)), data=data)
             s["program"] = p
+            part_net_err["program"] = False
             if p["action"] != "none":
                 result.append(f"program {mine} -> {p['version']}")
                 act = p["action"]
                 begin_verify(s, "program", mine, p["version"], **({"setup": p["setup"]} if p.get("setup") else {}))
         except Exception as e:  # noqa: BLE001 - an update that fails leaves everything as it was
             s["program"] = {"action": "failed", "why": f"{type(e).__name__}: {e}"[:300]}
+            part_net_err["program"] = is_network_error(e, s["program"]["why"])
             result.append("program check failed")
+    # If every checked part failed solely on a network error, retry sooner instead of waiting a whole day.
+    if act is None and part_net_err and all(part_net_err.values()):
+        prev = s.get("network_retry")
+        count = (int(prev.get("count") or 0) if isinstance(prev, dict) else 0) + 1
+        if count <= NETWORK_RETRY_MAX:
+            s["network_retry"] = {"count": count, "at": int(s["last_check"] + NETWORK_RETRY_S)}
+            result.append(f"network retry {count}/{NETWORK_RETRY_MAX} in {NETWORK_RETRY_S // 60} min")
+        else:
+            s.pop("network_retry", None)
+    else:
+        s.pop("network_retry", None)
     s["last_result"] = "; ".join(result) or "up to date"
     save(data, s)
     try:

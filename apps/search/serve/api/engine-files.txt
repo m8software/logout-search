@@ -16,6 +16,7 @@ release_root.py
 tv_open.py
 sem_ivf.py
 gov_state.py
+outlines.py
 state_anchor.py
 result_store.py
 compute_cache.py
@@ -57,6 +58,7 @@ warmplans.json
 shop_stores.json
 warm.py
 native_host.py
+nearmap.py
 NOTICE
 memstat.py
 sq_candidates.py

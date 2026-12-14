@@ -147,7 +147,8 @@ def main() -> int:
     log = []
     ns = {"os": os, "result_store": lambda: st, "STORE_PATH": store_path, "CURATED_RELEASE": rid, "FIN_V": fin_v,
           "print": lambda *x, **k: log.append(" ".join(str(i) for i in x)), "list": list, "sorted": sorted, "dict": dict, "any": any,
-          "Exception": Exception, "OSError": OSError}
+          "Exception": Exception, "OSError": OSError,
+          "shop_reset": lambda: None}                    # the engine re-reads its stores table after an intake (test-search-lists-publish-compat.sh: every outside name is here)
     exec(compile(tree_fn, "store_inbox_once", "exec"), ns)  # noqa: S102 - this version's own function, from its own source
     inbox = os.path.join(base, "store", "inbox")
     files = len([f for f in os.listdir(inbox) if f.endswith(".sqlite")])

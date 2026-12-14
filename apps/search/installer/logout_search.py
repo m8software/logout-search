@@ -298,6 +298,18 @@ def start(a) -> None:
     # the daily update runs from the start, ready or not: a release whose engine cannot start must still be replaceable
     has_se = "SEARCH_SE_INDEX" in env
     restart = start_updater(base, proc, a.port, has_se)
+    import signal
+    class _Terminated(BaseException):
+        pass
+    prev_sigterm = None
+    terminating = False
+    if hasattr(signal, "SIGTERM"):
+        def _on_term(_signum, _frame):
+            nonlocal terminating
+            if not terminating:
+                terminating = True
+                raise _Terminated()
+        prev_sigterm = signal.signal(signal.SIGTERM, _on_term)
     try:
         state = install.wait_ready(a.port, lambda: proc.poll() is None)
         back = verify_update(base, a.port, state, has_se, lambda: proc.poll() is None)
@@ -326,11 +338,15 @@ def start(a) -> None:
         if restart is not None and restart.is_set():
             say("updated: starting again with the new version")
             sys.exit(EXIT_RESTART)
-        sys.exit(rc)
-    except KeyboardInterrupt:
-        proc.terminate()
-        sys.exit(proc.wait())
+        sys.exit(128 - rc if rc < 0 else rc)
+    except (KeyboardInterrupt, _Terminated):
+        if proc.poll() is None:
+            proc.terminate()
+        rc = proc.wait()
+        sys.exit(128 - rc if rc < 0 else rc)
     finally:
+        if prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
         if peer is not None and peer.poll() is None:
             peer.terminate()
         if collectors is not None:
@@ -760,6 +776,10 @@ def peer_run(a) -> int:
         say(f"peer: not started ({e}); other devices cannot pair with this engine, searches on this computer are unaffected")
         return 1
     import native_host as nh
+    try:                                                 # the Nearby box's map file, when that add-on is installed
+        os.environ.update({k: v for k, v in install.addon_env(base, release_ptr.current_id(base)).items() if k == "LOGOUT_NEARMAP"})
+    except Exception as e:  # noqa: BLE001 - the box shows without a map
+        say(f"map file: not used ({type(e).__name__})")
 
     def details() -> dict:
         return {"engine": nh.friendly_name(), "ip": nh.lan_ip(), "via": "",

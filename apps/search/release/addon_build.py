@@ -55,6 +55,15 @@ DEFAULTS = {
                    "code blocks removed. Changes: titles, tags and excerpts reduced and re-indexed by Logout (tools/se-howto.py). "
                    "This file is shared under CC BY-SA 4.0."),
     },
+    "nearmap": {
+        "title": "Nearby map (nearmap.sqlite)",
+        "description": "US roads, water, parks and place names at zoom 8 to 13, from which the engine draws the small map of the Nearby box. Built by nearmap/slim.py.",
+        "licence": ("ODbL 1.0", "https://opendatacommons.org/licenses/odbl/1-0/"),
+        "notice": ("Contains information from OpenStreetMap (https://www.openstreetmap.org/copyright), (c) OpenStreetMap contributors, made available under the Open "
+                   "Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/). Tile schema (c) OpenMapTiles (https://openmaptiles.org/), CC BY 4.0. "
+                   "Changes: cut to the layers, zooms and names a small map needs by Logout (nearmap/slim.py). Every map drawn from it shows: "
+                   "(c) OpenMapTiles (c) OpenStreetMap contributors. This file is shared under the ODbL 1.0."),
+    },
     "sitenav": {
         "title": "Card site sections (sitenav.jsonl)",
         "description": "For a card's official site, the few sections a person most often wants (tickets, shop, support, ...), taken from "

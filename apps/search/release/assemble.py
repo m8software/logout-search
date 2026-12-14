@@ -103,6 +103,7 @@ LICENCES = {
     KINDS_MODEL_DIRNAME: "MIT (bge-small-en-v1.5, BAAI)",
     RANKER_NAME: "CC0-1.0 (M8 Software: logistic-regression weights fitted on open labels)",
     "english.stop": "BSD-3-Clause (Snowball English stop list, Dr Martin Porter and Richard Boulton, snowballstem.org)",
+    "areas.sqlite": "public domain (US Census Bureau cartographic boundary files: county, township and place outlines)",
     GOV_STATES_NAME: "public domain (CISA .gov registry: which state a state, county, city or district government domain belongs to)",
     BRAND_SITES_NAME: "BSD-3-Clause (name-suggestion-index: brand and operator names) + CC0-1.0 (Wikidata: their official websites)",
     TYPO_WORDS_NAME: "CC-BY-4.0 (Open English WordNet 2025: the spelling of each word, built on Princeton WordNet 3.1)",

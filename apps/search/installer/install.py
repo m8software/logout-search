@@ -1378,6 +1378,9 @@ ADDONS = {
                   "what": "the card's accounts and More links, from Wikidata (SEARCH_CARDLINKS)"},
     "scripture": {"file": "scripture.sqlite", "env": "SEARCH_SCRIPTURE",
                   "what": "passages of scripture in the card, with a choice of version: Bible, Tanakh, Quran, Bhagavad Gita, Dhammapada, Baltimore Catechism (SEARCH_SCRIPTURE)"},
+    # read by the peer (native_host.near_map), not by the search engine: the page asks this computer for the map, never the public site
+    "nearmap": {"file": "nearmap.sqlite", "env": "LOGOUT_NEARMAP",
+                "what": "the small map in the Nearby box, drawn on this computer: US streets, about 3 GB (LOGOUT_NEARMAP)"},
 }
 ADDON_FORMAT = 1
 
@@ -2241,6 +2244,10 @@ def wait_ready(port: int, alive, timeout: float = 300.0, get=_readyz, sleep=time
         sleep(1.0)
 
 
+class _Terminated(BaseException):
+    pass
+
+
 def start(a) -> None:
     base = os.path.abspath(a.dest)
     env = engine_env(base, a.port)
@@ -2259,16 +2266,31 @@ def start(a) -> None:
         raise InstallError("search_api.py not found next to the installer: pass --engine PATH")
     say(f"starting the engine on http://127.0.0.1:{a.port} from {os.path.realpath(os.path.join(base, 'current'))}")
     proc = subprocess.Popen([sys.executable, engine], env={**os.environ, **env})
+    prev_sigterm = None
+    terminating = False
+    if hasattr(signal, "SIGTERM"):
+        def _on_term(_signum, _frame):
+            nonlocal terminating
+            if not terminating:
+                terminating = True
+                raise _Terminated()
+        prev_sigterm = signal.signal(signal.SIGTERM, _on_term)
     try:
         state = wait_ready(a.port, lambda: proc.poll() is None)      # says "ready" only when a search can answer
         if state == "ready" and not a.no_smoke and run_smoke(a.port, "SEARCH_SE_INDEX" in env):
             proc.terminate()
             proc.wait()
             sys.exit(1)
-        sys.exit(proc.wait())
-    except KeyboardInterrupt:
-        proc.terminate()
-        sys.exit(proc.wait())
+        rc = proc.wait()
+        sys.exit(128 - rc if rc < 0 else rc)
+    except (KeyboardInterrupt, _Terminated):
+        if proc.poll() is None:
+            proc.terminate()
+        rc = proc.wait()
+        sys.exit(128 - rc if rc < 0 else rc)
+    finally:
+        if prev_sigterm is not None:
+            signal.signal(signal.SIGTERM, prev_sigterm)
 
 
 def after_install_help(base: str) -> str:

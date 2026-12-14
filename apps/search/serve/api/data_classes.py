@@ -41,6 +41,7 @@ CLASSES = (
     ("brand-sites.tsv", FROZEN),
     ("typo-words.txt", FROZEN),
     ("gov-states.json", FROZEN),
+    ("areas.sqlite", FROZEN),
     ("english.stop", FROZEN),
     ("text/sites/", FROZEN),
     ("text/typo/", FROZEN),

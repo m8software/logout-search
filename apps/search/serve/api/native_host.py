@@ -419,6 +419,24 @@ def search_api_answer():
     return answer
 
 
+_maps = None
+
+
+def near_map(query) -> dict | None:
+    """{"data": "data:image/svg+xml;base64,..."} from the map file LOGOUT_NEARMAP names, or None (no file, odd request, no map there)."""
+    global _maps
+    import base64
+    import nearmap
+    path = __import__("os").environ.get("LOGOUT_NEARMAP", "")
+    if not isinstance(query, str) or len(query) > 600 or not path or not __import__("os").path.isfile(path):
+        return None
+    if _maps is None:
+        _maps = nearmap.Maps(path)
+    args = nearmap.parse(query)
+    svg = args and _maps.draw(*args)
+    return {"data": "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode("ascii")} if svg else None
+
+
 def handle(msg: dict, answer, info=None) -> dict:
     mid = msg.get("id") if isinstance(msg, dict) else None
     if not isinstance(msg, dict) or "_error" in msg:
@@ -465,6 +483,11 @@ def handle(msg: dict, answer, info=None) -> dict:
         try:
             return {"id": mid, "body": fn(sid, ts)}
         except Exception as e:
+            return {"id": mid, "error": type(e).__name__}
+    if "map" in msg:                         # the Nearby box's map, drawn here: the page never asks the public site for it
+        try:
+            return {"id": mid, "body": near_map(msg.get("map"))}
+        except Exception as e:               # the kind only: a request names an area
             return {"id": mid, "error": type(e).__name__}
     q = msg.get("q")
     if not isinstance(q, str):

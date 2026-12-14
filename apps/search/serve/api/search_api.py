@@ -1950,7 +1950,8 @@ def place_town(q: str) -> tuple[str, list[tuple]] | None:
     for name, town in place_town_splits(q):
         towns = town_keys(town)
         rows = _rows(PLACE_TOWN_SQL, {"lat": lat, "lon": lon, "keys": place_keys(name), "towns": towns,
-                                      "near_km": PLACE_EXACT_KM, "far": far}) if towns else []
+                                      "near_km": PLACE_EXACT_KM, "far": far,
+                                      "outlines": "outlines" not in _drop.get()}) if towns else []
         if rows:
             return name, rows
     return None
@@ -8268,6 +8269,7 @@ from stage_base import (
     place_hours_info,
     place_site,
     pm_misread,
+    point_area,
     point_state,
     point_town,
     possessive_variant,
