@@ -78,7 +78,8 @@ TOOL = {
         "type": "object",
         "properties": {
             "query": {"type": "string", "minLength": 2, "maxLength": MAX_QUERY,
-                      "description": "What to search for: key words or one plain question."},
+                      "description": "What to search for: key words or one plain question. site:nj.gov keeps to one site, "
+                                     "-word leaves a word out, and quotation marks put an exact phrase first."},
             "max_results": {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS, "default": DEFAULT_RESULTS,
                             "description": "How many pages to list."},
         },
@@ -200,6 +201,13 @@ def render(body: dict, limit: int) -> str:
         if v.get("credit") or v.get("url"):
             rows.append("Source: " + " ".join(x for x in (_one_line(v.get("credit")), v.get("url") or "") if x))
         out.append("\n".join(rows))
+    info = body.get("info") or {}
+    if info.get("title") and isinstance(info.get("rows"), list):      # a small card of public facts (info_card.py)
+        rows = [f"{_one_line(info['title'])}:"]
+        for r in info["rows"][:8]:
+            rows.append("- " + " | ".join(_one_line(x) for x in (r.get("lead"), r.get("text"), r.get("at"), r.get("sub"), r.get("url")) if x))
+        rows.append(f"Source: {_one_line(info.get('source'))}" + (f", checked {info['checked']}" if info.get("checked") else "") + f". {_one_line(info.get('note'))}")
+        out.append("\n".join(rows))
     rc = body.get("recalls") or {}
     if rc.get("items"):                          # product recall notices: what matches, never "not recalled"
         rows = [f"Product recall notices ({rc.get('total')} match), newest first:"]
@@ -228,6 +236,13 @@ def render(body: dict, limit: int) -> str:
         out.append("\n".join(rows))
     if body.get("corrected"):
         out.insert(0, f"Showing results for: {_one_line(body['corrected'])}")
+    op = body.get("operators") if isinstance(body.get("operators"), dict) else {}
+    if op.get("phrases") and pages:              # an exact phrase: a page that only has the words is never passed off as a match
+        n = min(op.get("exact") or 0, len(pages))
+        out.insert(0, f"Pages 1 to {n} show the exact phrase; any others may only have its words." if n else
+                   "No page here shows the exact phrase in its title or excerpt; these only have its words.")
+    if op.get("site") and not pages:
+        return f"The index has no pages of {_one_line(op['site'])} with all of these words. Search again without site: to look everywhere."
     if not out:
         return "No results in the index for this query. Try fewer or different words."
     out.append(NOTE)                             # what this tool cannot do, so a model reaches for a page-reading tool instead of repeating itself

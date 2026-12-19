@@ -1188,8 +1188,10 @@ def write_places(st, out, release_id, role, table, extra):
             FROM {table} p {"JOIN pmap pm ON pm.osm = p.osm" if PREV else f"JOIN (SELECT osm, {CELLX} AS cell FROM {table}) c USING (osm)"}
             CROSS JOIN doc d ON d.type = {PLACE} AND d.key = p.osm JOIN P.dict kd ON kd.s = coalesce(p.kind, '')
             WHERE p.lat IS NOT NULL ORDER BY 1;
-        CREATE INDEX P.places_name_key ON places (name_key);
-        CREATE INDEX P.places_brand_key ON places (brand_key) WHERE brand_key <> '';
+        -- with the town and the position: "walgreens trenton" looks at all 9,311 of them, and without these three columns
+        -- each was a read of its own in the table (848 -> 15 ms from a cold file; +84 MB on 868)
+        CREATE INDEX P.places_name_key ON places (name_key, city, lat, lon);
+        CREATE INDEX P.places_brand_key ON places (brand_key, city, lat, lon) WHERE brand_key <> '';
         CREATE INDEX P.places_brand_lower ON places (brand_lower) WHERE brand_lower <> '';
         CREATE VIRTUAL TABLE P.places_geo USING rtree(id, lat0, lat1, lon0, lon1, k0, k1);
         INSERT INTO P.places_geo SELECT pid, lat, lat, lon, lon, kind, kind FROM P.places;

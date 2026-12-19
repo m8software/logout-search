@@ -51,7 +51,14 @@ HEADER_MAX = 1024
 DEFAULT_MAX_BYTES = 2 << 20             # the largest manifest on indexhost (2026-11-23) is 51,857 bytes; the daily one lists every file too
 DAILY_RE = re.compile(r"^(?P<parent>.+)-w(?P<day>\d{8})$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-KINDS = ("lists", "release", "release-daily", "update", "package", "latest", "addon", "mirror-map")
+KINDS = ("lists", "release", "release-daily", "update", "package", "latest", "addon", "mirror-map", "maptiles")
+# map tile releases (utility/maptiles/publish.py): exact file set and slug checks.
+MAPTILES_FILES = frozenset(("basemap.pmtiles", "sprites-osm-bright.tar.gz", "manifest.json"))
+MAPTILES_REGION_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+MAPTILES_RELEASE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+# Default per-kind rate budgets when signer.json does not override roles.<role>.rate.<kind>.
+# Map tiles rebuild monthly, so default to a few signatures per 30-day rolling month.
+KIND_DEFAULT_RATES = {"maptiles": {"hour": 2, "day": 2, "month": 4}}
 # what a daily release may change against the release it continues (wiki_daily.py write_release_manifest copies the previous manifest)
 DAILY_CHANGES = {"release", "created", "files", "total_bytes", "transport"}
 # which files a daily may change: measured on the real chain rc16 -> -w20261122 -> -w20261123 (2026-11-24): the Wikipedia, sites and
@@ -72,6 +79,16 @@ DAILY_MUTABLE_FILES = ["registry.sqlite", "lookup.sqlite", "facts.sqlite", "pict
 # signer.json can override it ("daily_added_files": {} turns it off).
 DAILY_ADDED_FILES = {"models/rerank-turbo/model.onnx": "d6a75115df7897eeddab1ed8c4ad0977b31802a8ac75a9685623488227b1e6e9",
                      "areas.sqlite": "fd375733f516213a8b052a87b4acc510033be29c2bdbb447997d147ec1aa4513"}
+
+# A file a daily release may REPLACE, from these very bytes to these very bytes: path -> [sha256 in the full release, sha256 in the daily].
+# The places files with the wider index (name_key/brand_key, city, lat, lon, owner 2026-12-18): the same rows (every table compared),
+# only the two indexes differ, so the engine finds a chain in a town from the index. Needed for as long as dailies continue a full release
+# that holds the old files; the next full release holds the new ones and the entries go. signer.json can override it ("daily_replaced_files": {}).
+DAILY_REPLACED_FILES = {
+    "places-osm.sqlite": ["2400eaca5791c55f35e5c0317714ff9e165c3f8ea32ceddb80e798e180e5d49e",
+                          "24a40dcca2316352ed11c99770a9fda4062b4250d0b1b0d1eeb43dfead4a1d82"],
+    "places-overture.sqlite": ["1415327b7980f35f67788f729c2112da8b4b64d353380574e85cdacef1b9f6df",
+                               "b3d52915b0282f1293038217baa74d70016c69aa107032d6a27b7a3341ef3ed0"]}
 
 
 class SignerError(Exception):
@@ -102,6 +119,9 @@ def classify(body: bytes) -> str:
         return "package"
     if "release" in doc and isinstance(doc.get("files"), list) and "from_release" in doc:
         return "release-daily" if DAILY_RE.match(str(doc["release"])) else "release"
+    if ("format" in doc and "region" in doc and "release" in doc
+            and isinstance(doc.get("files"), dict) and doc.get("kind") in (None, "maptiles")):
+        return "maptiles"
     raise SignerError("the body is none of the documents the publishers sign")
 
 
@@ -139,8 +159,27 @@ def public_hex(key: str) -> str:
 
 
 def _verify(pubhex: str, body: bytes, sig: bytes) -> bool:
-    import install as inst
-    return len(sig) == 64 and inst.ed25519_verify(bytes.fromhex(pubhex), body, sig)
+    if len(sig) != 64:
+        return False
+    try:
+        import install as inst
+        return inst.ed25519_verify(bytes.fromhex(pubhex), body, sig)
+    except ImportError:
+        pass
+    der = bytes.fromhex("302a300506032b6570032100" + pubhex)
+    with tempfile.NamedTemporaryFile(suffix=".der") as kf, \
+            tempfile.NamedTemporaryFile() as bf, \
+            tempfile.NamedTemporaryFile() as sf:
+        kf.write(der)
+        kf.flush()
+        bf.write(body)
+        bf.flush()
+        sf.write(sig)
+        sf.flush()
+        r = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-keyform", "DER",
+                            "-inkey", kf.name, "-rawin", "-in", bf.name, "-sigfile", sf.name],
+                           capture_output=True)
+    return r.returncode == 0
 
 
 def _ssh_cmd(conf: dict) -> list:
@@ -292,11 +331,34 @@ class Signer:
             if not e or e["sha256"] != doc.get("manifest_sha256"):
                 raise SignerError("latest.json names a release or manifest_sha256 this signer did not sign")
             return {"release": doc["release"]}
+        if kind == "maptiles":
+            if doc.get("format") != 1 or isinstance(doc.get("format"), bool):
+                raise SignerError("maptiles release.json format must be 1")
+            region = doc.get("region")
+            if not isinstance(region, str) or not MAPTILES_REGION_RE.fullmatch(region):
+                raise SignerError(f"maptiles region {region!r} is not a valid region slug")
+            if "maptiles_regions" in self.cfg.get("ids", {}):
+                self._glob("maptiles_regions", region, "maptiles region")
+            rel = doc.get("release")
+            if not isinstance(rel, str) or not MAPTILES_RELEASE_RE.fullmatch(rel):
+                raise SignerError(f"maptiles release {rel!r} is not a valid release id")
+            files = doc.get("files")
+            if not isinstance(files, dict) or set(files.keys()) != MAPTILES_FILES:
+                got = sorted(files.keys()) if isinstance(files, dict) else type(files).__name__
+                raise SignerError(f"maptiles files must be exactly {sorted(MAPTILES_FILES)}, got {got}")
+            for name, meta in files.items():
+                if not isinstance(meta, dict) or set(meta.keys()) != {"sha256", "bytes"}:
+                    raise SignerError(f"maptiles file {name!r} must have only sha256 and bytes")
+                if not isinstance(meta["sha256"], str) or not SHA_RE.fullmatch(meta["sha256"]):
+                    raise SignerError(f"maptiles file {name!r} has an invalid sha256")
+                if not isinstance(meta["bytes"], int) or isinstance(meta["bytes"], bool) or meta["bytes"] <= 0:
+                    raise SignerError(f"maptiles file {name!r} has invalid bytes")
+            return {"release": rel, "region": region}
         raise SignerError(f"unknown kind {kind!r}")
 
     def _check_daily(self, new: dict, old: dict) -> None:
         """A daily release changes the daily's own text, vector and table files and nothing else of the release it continues,
-        except that it may add a file DAILY_ADDED_FILES pins to its bytes."""
+        except that it may add a file DAILY_ADDED_FILES pins to its bytes, or replace one DAILY_REPLACED_FILES pins from and to its bytes."""
         pre = tuple(self.cfg.get("daily_mutable_prefixes", DAILY_MUTABLE_PREFIXES))
         names = set(self.cfg.get("daily_mutable_files", DAILY_MUTABLE_FILES))
         for k in (set(new) | set(old)) - DAILY_CHANGES:
@@ -310,13 +372,19 @@ class Signer:
         added = self.cfg.get("daily_added_files", DAILY_ADDED_FILES)
         for p in [p for p in a if p not in b and isinstance(added, dict) and added.get(p) and a[p].get("sha256") == added[p]]:
             del a[p]                                         # an addition pinned to its bytes (DAILY_ADDED_FILES)
+        swaps = self.cfg.get("daily_replaced_files", DAILY_REPLACED_FILES)
+        for p in [p for p in a if p in b and isinstance(swaps, dict) and isinstance(swaps.get(p), list) and len(swaps[p]) == 2
+                  and b[p].get("sha256") == swaps[p][0] and a[p].get("sha256") == swaps[p][1]]:
+            a[p] = b[p]                                      # a replacement pinned to both its old and new bytes (DAILY_REPLACED_FILES)
         if a != b:
             bad = sorted(p for p in set(a) | set(b) if a.get(p) != b.get(p))[:3]
             raise SignerError(f"a daily release changes files outside {list(pre) + sorted(names)}: {bad}")
 
-    # ---- the rate limit: signatures given per role and kind in the last hour and day
+    # ---- the rate limit: signatures given per role and kind in the last hour, day, and optional 30-day month
     def _rate(self, kind: str, commit: bool) -> None:
-        lim = (self.r.get("rate") or {}).get(kind, self.r.get("rate_default", {"hour": 12, "day": 48}))
+        lim = (self.r.get("rate") or {}).get(kind)
+        if lim is None:
+            lim = KIND_DEFAULT_RATES.get(kind, self.r.get("rate_default", {"hour": 12, "day": 48}))
         import fcntl                                    # Unix only: the signer is, the installers never import this
         p = os.path.join(self.state, "rate.log")
         with open(os.path.join(self.state, "rate.lock"), "w") as lk:
@@ -327,10 +395,14 @@ class Signer:
                 rows = [x.split() for x in open(p, encoding="utf-8") if x.strip()]
             except OSError:
                 pass
-            rows = [(float(t), r, k) for t, r, k in rows if now - float(t) < 86400]
+            rows = [(float(t), r, k) for t, r, k in rows if now - float(t) < 30 * 86400]
             mine = [t for t, r, k in rows if r == self.role and k == kind]
-            if len([t for t in mine if now - t < 3600]) >= lim["hour"] or len(mine) >= lim["day"]:
-                raise SignerError(f"rate limit for {kind}: {lim['hour']} per hour, {lim['day']} per day")
+            over_h = "hour" in lim and len([t for t in mine if now - t < 3600]) >= lim["hour"]
+            over_d = "day" in lim and len([t for t in mine if now - t < 86400]) >= lim["day"]
+            over_m = "month" in lim and len(mine) >= lim["month"]
+            if over_h or over_d or over_m:
+                parts = [f"{lim[w]} per {w}" for w in ("hour", "day", "month") if w in lim]
+                raise SignerError(f"rate limit for {kind}: {', '.join(parts)}")
             if commit:
                 rows.append((now, self.role, kind))
                 with open(p, "w", encoding="utf-8") as f:

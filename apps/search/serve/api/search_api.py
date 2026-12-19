@@ -3141,7 +3141,33 @@ def facts_card(q: str) -> dict | None:
     if not _facts_store:
         import facts
         _facts_store.append(facts.Facts.open(lk.root))
-    return _facts_store[0].answer(q, lk) if _facts_store[0] else None
+    got = _facts_store[0].answer(q, lk) if _facts_store[0] else None
+    return None if got and got["kind"] == "list" else got      # a list has no single answer: the box named one film for "films 1982". See year_works.
+
+
+def latest_winner(q: str) -> dict | None:
+    """"who won the super bowl": the newest edition's winner (facts_latest.py), for the answer box when facts_card gave none."""
+    if not FACTS_ON or not _facts_store or not _facts_store[0]:
+        return None
+    lk = lookups()
+    if lk is None or lk.name != "release":
+        return None
+    import facts_latest
+    return facts_latest.card(_facts_store[0], q, lk)
+
+
+def year_works(q: str) -> dict | None:
+    """"films 1982", "80s horror movies" as an info card, from the same facts file."""
+    import works_answers
+    if not FACTS_ON or not works_answers.year_query(q):
+        return None
+    lk = lookups()
+    if lk is None or lk.name != "release":
+        return None
+    if not _facts_store:
+        import facts
+        _facts_store.append(facts.Facts.open(lk.root))
+    return works_answers.year_card(q, _facts_store[0], lk)
 
 
 # A fact question with a misspelt name (facts.py SEARCH_FACTS_RESPELL, 2026-11-22: "how tall is skatteboo"): asked only
@@ -3378,6 +3404,10 @@ WEATHER_PLACE = [
     ("now", rf"^(?:how (?:hot|cold|warm) is it|is it (?:hot|cold|warm|nice)) in (?P<place>.+?){_WX_WHEN2}$"),
 ]
 _WEATHER_PLACE = [(k, re.compile(p)) for k, p in WEATHER_PLACE]
+# The day said before the town: "weather tomorrow nyc", "forecast this weekend in boston", "tomorrow weather chicago"
+_WX_WHEN_FIRST = re.compile(rf"^(?:(?P<w>{_WX_WORD}) (?P<when>today|tonight|tomorrow|this weekend|weekend|this week)"
+                            rf"|(?P<when2>today|tonight|tomorrow|this weekend|weekend|this week)(?:'?s)? (?P<w2>{_WX_WORD}))"
+                            r"(?: (?:in|for|at|near))? (?P<place>.+)$")
 _NOT_PLACE = re.compile(r"\b(?:weather|forecast|channel|network|app|radar|underground|girl|girls|report|news|station|"
                         r"service|model|map|maps|com|live|today|tomorrow|tonight)\b"
                         # weather brands, not towns ("fox weather" is the channel, not Fox, PA)
@@ -3458,6 +3488,7 @@ def weather_place(q: str) -> tuple[str, str, str | None] | None:
     """-> (focus, place text, state or None) for a weather question naming a place;
     None when it names none (the home questions are weather_query's)."""
     t = " ".join(q.lower().strip().rstrip("?!. ").replace(",", " ").split())
+    t = _WX_WHEN_FIRST.sub(lambda m: f"{m['w'] or m['w2']} {m['place']} {m['when'] or m['when2']}", t)   # "weather tomorrow nyc" = "weather nyc tomorrow"
     for kind, rx in _WEATHER_PLACE:
         m = rx.match(t)
         if not m:
@@ -3595,6 +3626,8 @@ FROM standings WHERE league = :l AND (:g IS NULL OR grp = :g) ORDER BY grp, rank
     ns.register(RECALLS_SQL, RECALLS_SQL)
     ns.register(RECALLS_NEW_SQL, RECALLS_NEW_SQL)
     ns.register(RECALLS_AT_SQL, RECALLS_AT_SQL)
+    ns.register(QUAKES_SQL, QUAKES_SQL)
+    ns.register(QUAKES_AT_SQL, QUAKES_AT_SQL)
     ns.register(WEATHER_SQL, "SELECT payload, source, updated FROM weather WHERE place = 'home'",
                 row=ns.row_with(**{"0": ns.from_json, "2": ns.epoch_dt}))
     ns.register(WX_ALERTS_SQL, """SELECT event, severity, headline, ends, same, poly FROM wx_alerts
@@ -4020,6 +4053,153 @@ SCRIPTURE_PATH = os.environ.get("SEARCH_SCRIPTURE", "").strip()
 # Word definitions (word_answers.py): the `words` add-on, Open English WordNet. No file, no definitions.
 WORDS_PATH = os.environ.get("SEARCH_WORDS", "").strip()
 _words_store: list = []
+# A person's films and albums (works_answers.py): the `works` add-on, from Wikidata. No file, no such card.
+WORKS_PATH = os.environ.get("SEARCH_WORKS", "").strip()
+_works_store: list = []
+# What a medicine's label says (med_answers.py): the `meds` add-on, from openFDA. No file, no such card.
+MEDS_PATH = os.environ.get("SEARCH_MEDS", "").strip()
+
+
+HEALTH_LIFT = os.environ.get("SEARCH_HEALTH_LIFT", "1") != "0"
+
+
+_health_pages: list = []                # [rows] once read; the (site, url, title) rows of health_lift.SOURCES
+_health_lock = threading.Lock()
+
+
+def _health_read() -> None:
+    import health_lift
+    import operators
+    try:
+        db = lookups().db
+        out = []
+        for site in health_lift.SOURCES:
+            ids = operators.host_ids(db, site)
+            if not ids:
+                continue
+            sql = f"SELECT h.origin, r.path, r.title, r.alt FROM r.registry r JOIN r.hosts h ON h.id = r.host_id WHERE r.host_id IN ({','.join(map(str, ids))}) AND r.title IS NOT NULL"
+            out += [(site, alt or (origin or "") + (path or ""), title) for origin, path, title, alt in db.execute(sql)]
+        _health_pages.append(out)
+        print(f"health pages: {len(out)} titles of {', '.join(health_lift.SOURCES)}", file=sys.stderr, flush=True)
+    except Exception as e:                      # no pages, no lift: the list stays as it is
+        print(f"health pages: {type(e).__name__}", file=sys.stderr, flush=True)
+        _health_pages.append([])
+
+
+def health_rows(q: str, rows: list[dict]) -> list[dict]:
+    """health_lift.py: a MedlinePlus or CDC page whose title names what a health question asks about, near the top. Applied
+    as the answer goes out (a stored list too). The titles are read once, in the background, on the first health question
+    (the registry has no index by site: 3-5 s); until then the list is left as it is."""
+    if not HEALTH_LIFT or not rows:
+        return rows
+    import health_lift
+    if health_lift.asks(q) is None:
+        return rows
+    with _health_lock:
+        if not _health_pages and not getattr(_health_read, "started", False):
+            _health_read.started = True
+            threading.Thread(target=contextvars.copy_context().run, args=(_health_read,), daemon=True, name="health-pages").start()
+    return health_lift.lift(q, rows, _health_pages[0] if _health_pages else None)
+
+
+def card_spelling(q: str) -> str | None:
+    """q with a slip in a card word respelt ("weathr" -> "weather", card_spell.py), or None. Never without the words file: a
+    word in its own right ("mules", "sounds") must not become a card word."""
+    if not WORDS_PATH:
+        return None
+    import card_spell
+    if not _words_store:
+        import word_answers
+        _words_store.append(word_answers.Store(WORDS_PATH))
+    return card_spell.fix(q, _words_store[0].known)
+
+
+TRANSLATE_URL = os.environ.get("SEARCH_TRANSLATE_URL", "").strip().rstrip("/")      # the translation service; unset = off
+TRANSLATE_TIMEOUT_S = float(os.environ.get("SEARCH_TRANSLATE_TIMEOUT_S", "4"))
+TRANSLATE_START_WAIT_S = float(os.environ.get("SEARCH_TRANSLATE_START_WAIT_S", "8"))   # home: how long a search waits for the server to finish starting
+_translate_home: list = []          # [translate_local.Server] on a home install (no service, the files instead), else []
+if not TRANSLATE_URL:
+    try:
+        import translate_local
+        _home_server = translate_local.from_env()
+        if _home_server is not None:
+            _translate_home.append(_home_server)
+    except Exception as _e:  # noqa: BLE001
+        print(f"translation off: {type(_e).__name__}", file=sys.stderr)
+TRANSLATE_ON = bool(TRANSLATE_URL or _translate_home)
+_translated: OrderedDict = OrderedDict()       # q -> answer, successes only (a timeout is asked again)
+_translated_lock = threading.Lock()
+
+
+_translate_down_until = [0.0]       # a failed call rests the service for a minute: a hung one would cost every asker the timeout
+
+
+def _translate_ask(text: str, target: str) -> str:
+    """One phrase through the translation service (llama.cpp's server with Hy-MT2): the prompt of the model card."""
+    if time.monotonic() < _translate_down_until[0]:
+        return ""
+    try:
+        if _translate_home:               # a still-starting home server is "", not a failure: no rest
+            return _translate_home[0].ask(text, target, TRANSLATE_TIMEOUT_S, TRANSLATE_START_WAIT_S)
+        return _translate_call(text, target)
+    except Exception:
+        _translate_down_until[0] = time.monotonic() + 60
+        raise
+
+
+def _translate_call(text: str, target: str) -> str:
+    import urllib.request
+    prompt = (f"Translate the following text into {target}. Note that you should only output the translated result "
+              f"without any additional explanation:\n\n{text}")
+    body = json.dumps({"messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": 256}).encode()
+    req = urllib.request.Request(f"{TRANSLATE_URL}/v1/chat/completions", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=TRANSLATE_TIMEOUT_S) as r:
+        return ((json.load(r).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+
+
+def translate_wanted(q: str) -> bool:
+    """Does q ask for a translation (translate_answers.parse), without calling the service? False when it is off."""
+    if not TRANSLATE_ON:
+        return False
+    try:
+        import translate_answers
+        return translate_answers.parse(q, _words_store[0].known if _words_store else None) is not None
+    except Exception:
+        return False
+
+
+def translate_warm(q: str) -> None:
+    """Typing a translation on a home install: start the server now, so the submitted search finds it ready."""
+    if _translate_home and translate_wanted(q):
+        _translate_home[0].warm()
+
+
+def translate_answer(q: str) -> dict | None:
+    """"translate thank you to spanish", "gracias in english" (translate_answers.py): asked only on a full search,
+    never while typing and never stored. Off without SEARCH_TRANSLATE_URL (public) or the home server's files."""
+    if not TRANSLATE_ON:
+        return None
+    import translate_answers
+    known = None
+    if WORDS_PATH:
+        if not _words_store:
+            import word_answers
+            _words_store.append(word_answers.Store(WORDS_PATH))
+        known = _words_store[0].known
+    if translate_answers.parse(q, known) is None:
+        return None
+    key = q.strip().lower()
+    with _translated_lock:
+        if key in _translated:
+            _translated.move_to_end(key)
+            return _translated[key]
+    got = translate_answers.answer(q, known, _translate_ask)
+    if got:
+        with _translated_lock:
+            _translated[key] = got
+            while len(_translated) > 2000:
+                _translated.popitem(last=False)
+    return got
 
 
 def word_answer(q: str) -> dict | None:
@@ -4073,8 +4253,40 @@ RECALLS_SQL = (f"SELECT {_RECALL_COLS} FROM recalls_fts f JOIN recalls r ON r.id
                "ORDER BY r.date DESC, r.id DESC LIMIT 3")
 RECALLS_NEW_SQL = f"SELECT {_RECALL_COLS} FROM recalls r WHERE {_RECALL_YEAR} ORDER BY r.date DESC, r.id DESC LIMIT 3"
 RECALLS_AT_SQL = "SELECT value FROM recalls_state WHERE key = 'fetched'"
+# USGS earthquakes of the week, kept by the news poller (news/quakes.py)
+QUAKES_SQL = "SELECT at, mag, place, lat, lon, felt, url, alert FROM quakes ORDER BY at DESC"
+QUAKES_AT_SQL = "SELECT value FROM quakes_state WHERE key = 'fetched'"
 if NEWS_BACKEND == "sqlite":          # every news/weather/sports statement is defined by here
     _register_news_sqlite()
+
+
+def info_answer(q: str) -> dict | None:
+    """A small card of public facts (info_card.py), or None. Each kind reads a file kept beforehand; nothing is fetched for a search."""
+    import nutrition_answers
+    import quake_answers
+    import works_answers
+    food = nutrition_answers.parse(q)
+    if food is not None:                                                     # a plain food's nutrition, from foods.json.gz
+        return nutrition_answers.card(food)
+    asked = quake_answers.parse(q)
+    if asked is not None and NEWS_BACKEND == "sqlite":                       # earthquakes of the week, news/quakes.py
+        at = _news_rows(QUAKES_AT_SQL, {})
+        return quake_answers.card(asked, [tuple(r) for r in _news_rows(QUAKES_SQL, {})], float(at[0][0]), time.time(), _near.get()) if at else None
+    if MEDS_PATH:
+        import med_answers
+        if med_answers.maybe(q):                                             # what a medicine's label says, from meds.json.gz
+            meds = med_answers.opened(MEDS_PATH)
+            med = med_answers.parse(q, meds.names)
+            if med is not None:
+                return med_answers.card(med, meds)
+    who = works_answers.parse(q) if WORKS_PATH else None
+    if who is not None:                                                      # a person's films or albums, from works.sqlite
+        if not _works_store:
+            _works_store.append(works_answers.Store(WORKS_PATH))
+        found = works_answers.card(who, _works_store[0])
+        if found:
+            return found
+    return cached(("year_works", q.lower()), lambda: [year_works(q)])[0]     # films, albums or video games of a year or a decade
 
 
 def recall_card(q: str) -> dict | None:
@@ -7569,6 +7781,23 @@ class Handler(BaseHTTPRequestHandler):
             if slot:
                 _warm_slots.release()
 
+    def _operators(self, asked, full: bool, t0: float) -> None:
+        """The answer to a search with operators. While it is still being typed ("site:nj.g") nothing is looked up."""
+        body = {"suggest": [], "phrases": [], "results": [], "confident": False, "card": None, "answer": None}
+        try:
+            if full:
+                import operators
+                with stage("operators"):
+                    web = web_text()
+                    body.update(operators.run(asked, web if hasattr(web, "ix") else None, lookups(), lambda w, k, c: search(w, k, correct=c, quiet=False),
+                                              lambda rows: drop_junk(rows, asked.words or asked.site), MAX_K))
+        except Exception as e:
+            self.log_message("operators failed: %s", type(e).__name__)            # never the query text
+            return self._send(503, json.dumps({"error": type(e).__name__}).encode())
+        body["ms"] = int((time.monotonic() - t0) * 1000)
+        self.log_message("instant operators site=%d minus=%d phrases=%d results=%d ms=%d", bool(asked.site), len(asked.minus), len(asked.phrases), len(body["results"]), body["ms"])
+        return self._send(200, json.dumps(body).encode())
+
     def _instant_run(self, qs) -> None:
         """As-you-type: prefix suggestions on every keystroke, plus the full results
         once the query looks finished (unless results=0). ?all=1 lists every candidate with
@@ -7617,6 +7846,16 @@ class Handler(BaseHTTPRequestHandler):
         st = {}
         _stages.set(st)
         _stages_cpu.set({})
+        asked = None
+        try:                                             # site:, -word, "a phrase": a route of its own, never a stored answer, never stored
+            import operators
+            asked = operators.parse(operators.site_word(q) or q)      # "wikipedia berlin" is site:en.wikipedia.org berlin
+            if asked is not None and asked.phrases and translate_wanted(q):
+                asked = None            # 'translate "see you tomorrow" into portuguese': quotes around the words, not a phrase search
+        except Exception as e:
+            self.log_message("operators failed: %s", type(e).__name__)
+        if asked is not None:
+            return self._operators(asked, (qs.get("full") or ["0"])[0] == "1", t0)
         try:
             # News rides every answer from 3 characters (a 4-letter "iran" never counts as
             # finished typing); its lookup runs beside the suggestions.
@@ -7670,9 +7909,10 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self.log_message("standings failed: %s", type(e).__name__)
                 table = None
+            qc = optional("card_spell", lambda: card_spelling(q) if want and len(q) >= 5 else None, None, self.log_message)   # "weathr tomorow nyc": the cards only
             try:                                            # the home forecast (never cached here)
                 with stage("weather"):
-                    wx = weather(q) if len(q) >= 3 else None
+                    wx = (weather(q) or (weather(qc) if qc else None)) if len(q) >= 3 else None
             except Exception as e:
                 self.log_message("weather failed: %s", type(e).__name__)
                 wx = None
@@ -7700,6 +7940,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self.log_message("recalls failed: %s", type(e).__name__)
                 recalled = None
+            try:                                            # a small card of public facts: earthquakes
+                with stage("info"):
+                    info = (info_answer(q) or (info_answer(qc) if qc else None)) if len(q) >= 5 else None
+            except Exception as e:
+                self.log_message("info card failed: %s", type(e).__name__)
+                info = None
             try:                                            # NFL/NBA team named (no page asks ESPN)
                 with stage("espn"):
                     espn = (cached(("espn", q.lower()), lambda: [browser_scores(q) if len(q) >= 3 else None])[0] if want
@@ -7728,7 +7974,15 @@ class Handler(BaseHTTPRequestHandler):
                 with stage("answer"):
                     # a sum, a unit conversion or the time somewhere: computed here, never cached (the
                     # time moves), and it takes the answer box before a Wikidata fact
-                    ans = instant_answer(q) or almanac_answer(q) or state_alerts_answer(q) or word_answer(q) or cached(("answer", q.lower()), lambda: [answer(q)])[0]
+                    ans = instant_answer(q)
+                    if not ans and fin_full and not _warm.get():   # a translation: ~0.6 s of the service's time, so only the full search asks
+                        with stage("translate"):
+                            ans = optional("translate", lambda: translate_answer(q), None, self.log_message)
+                    elif not fin_full and not _warm.get() and _translate_home:     # typing one on a home install: start its server now
+                        optional("translate_warm", lambda: translate_warm(q), None, self.log_message)
+                    ans = ans or almanac_answer(q) or state_alerts_answer(q) or word_answer(q) or cached(("answer", q.lower()), lambda: [answer(q)])[0]
+                    if qc and not (ans and ans.get("answer")):      # a slip in the word that asks ("defne happy"): the respelt words, computed answers only
+                        ans = instant_answer(qc) or almanac_answer(qc) or word_answer(qc) or ans
                     ans = ans if ans and ans.get("answer") else (cached(("facts", q.lower()), lambda: [facts_card(q)])[0] or ans)  #
                     if FACTS_OVER_BOX and ans and ans.get("question") in FACTS_OVER:                                          #
                         ans = prefer_facts(ans, cached(("facts", q.lower()), lambda: [facts_card(q)])[0])
@@ -7738,6 +7992,8 @@ class Handler(BaseHTTPRequestHandler):
                         lead_urls = facts_lead(fin["results"] if fin is not None else built[0])
                         if lead_urls:
                             ans = cached(("facts_respelt", q.lower(), lead_urls), lambda: [facts_respelt(q, lead_urls)])[0] or ans
+                    if not ans or not ans.get("answer"):       # "who won the super bowl": the newest edition (audit 2026-12-18)
+                        ans = cached(("latest_winner", q.lower()), lambda: [latest_winner(q)])[0] or ans
             except Exception as e:                          # an answer is extra: never fail the rest
                 self.log_message("answer failed: %s", type(e).__name__)
                 ans = None
@@ -7761,13 +8017,14 @@ class Handler(BaseHTTPRequestHandler):
             # names and numbers only, never the query
             lg = self.log_message
             res = optional("name_bare", lambda: name_bare_rows(res, card), res, lg)              # a hand-picked or stored list too
+            res = optional("health", lambda: health_rows(q, res), res, lg)                    # a health question: a MedlinePlus or CDC page near the top
             over = optional("shop_wanted", lambda: not stock_list(res) and shop_wanted_over(q, card), False, lg)
             shown = optional("shop_list", lambda: shop_list(q, res), res, lg) if over else res
             shop = optional("shop_box", lambda: shop_box(q), None, lg) if over else None
             body = {"suggest": sug, "phrases": phrases, "results": shown,
                     "shop": shop, "confident": conf, "card": card,
                     "news": latest, "news_hot": got_news.get("hot", False), "news_more": got_news.get("more", False), "mine": got_news.get("mine") or [], "answer": ans,
-                    "games": games, "standings": table, "no_game": no_game, "espn": espn, "weather": wx, "flights": flights, "ontime": ontime, "scripture": passage, "recalls": recalled, "place": place, "kinds": kinds,
+                    "games": games, "standings": table, "no_game": no_game, "espn": espn, "weather": wx, "flights": flights, "ontime": ontime, "scripture": passage, "recalls": recalled, "info": info, "place": place, "kinds": kinds,
                     "ms": ms, "stages": st, "intent": intent, "local": local, "suggest_lead": lead, **sig}
             try:
                 data = json.dumps(body).encode()
@@ -7871,7 +8128,7 @@ def startup_warm() -> bool:
         # cold pages of the big postings files cost the +142-198 s requests of 1.8-5 s on buildbox (wiki 1.8 s, sites 2.0 s: T1, 2026-11-17)
         small_a = [r for r in small if r[2] <= (100 << 20)]
         small_b = [r for r in small if r[2] > (100 << 20)]       # signals.bin, the wiki term dictionary: after the codes when the room is short
-        for envn in ("SEARCH_SE_INDEX", "SEARCH_WIKILINKS", "SEARCH_CARDLINKS", "SEARCH_SITENAV", "SEARCH_SCRIPTURE", "SEARCH_WORDS"):      # the add-ons beside the release: the first how-to question read the
+        for envn in ("SEARCH_SE_INDEX", "SEARCH_WIKILINKS", "SEARCH_CARDLINKS", "SEARCH_SITENAV", "SEARCH_SCRIPTURE", "SEARCH_WORDS", "SEARCH_WORKS", "SEARCH_MEDS"):      # the add-ons beside the release: the first how-to question read the
             ap = os.environ.get(envn, "").strip()                                                    # Stack Exchange index cold, 1-1.8 s of waiting (buildbox, 2026-11-18)
             try:
                 asz = os.path.getsize(ap) if ap else 0

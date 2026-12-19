@@ -51,11 +51,11 @@ ENGINE_FILES = [n for n in _engine_list() if not n.endswith("/")]
 ENGINE_DIRS = [n.rstrip("/") for n in _engine_list() if n.endswith("/")]
 # the collectors `start` runs beside the engine (news, scores, weather), shipped on disk like the engine's own files.
 # sports_personal.py is not part of the public copy and never shipped: sports.py runs on the cleared open sources without it
-NEWS_FILES = ["poller.py", "sports.py", "wxall.py", "fx.py", "recalls.py", "newsdb.py", "schema-sqlite.sql", "feeds-public.tsv"]
+NEWS_FILES = ["poller.py", "sports.py", "wxall.py", "fx.py", "recalls.py", "quakes.py", "newsdb.py", "schema-sqlite.sql", "feeds-public.tsv"]
 # analysed with the launcher so every library and standard-library module they import is in the bundle
 ANALYSED = [os.path.join(INSTALLER, "logout_search.py"), os.path.join(ENGINE, "search_api.py"), os.path.join(ENGINE, "native_host.py"),
             os.path.join(ENGINE, "rtc_peer.py"), os.path.join(ENGINE, "av_absent.py"), os.path.join(INSTALLER, "install.py"), os.path.join(RELEASE, "update_fetch.py"), os.path.join(RELEASE, "update_apply.py"),
-            os.path.join(INSTALLER, "autoupdate.py"), os.path.join(INSTALLER, "selftest.py"), os.path.join(INSTALLER, "doctor.py"), os.path.join(INSTALLER, "firstrun.py"), os.path.join(INSTALLER, "mcp_server.py")] + [os.path.join(NEWS, f) for f in ("poller.py", "sports.py", "wxall.py", "fx.py", "recalls.py", "newsdb.py")]
+            os.path.join(INSTALLER, "autoupdate.py"), os.path.join(INSTALLER, "selftest.py"), os.path.join(INSTALLER, "doctor.py"), os.path.join(INSTALLER, "firstrun.py"), os.path.join(INSTALLER, "mcp_server.py")] + [os.path.join(NEWS, f) for f in ("poller.py", "sports.py", "wxall.py", "fx.py", "recalls.py", "quakes.py", "newsdb.py")]
 ICON = os.path.join(HERE, "logout-search.ico")
 COLLECT_ALL = ["onnxruntime", "tokenizers", "tantivy",
                "aiortc", "aioice", "pylibsrtp", "google_crc32c", "qrcode"]      # the peer (other devices pair through it)
@@ -179,6 +179,23 @@ def exe_in(folder: str) -> str:
     return os.path.join(folder, "logout-search.exe" if sys.platform == "win32" else "logout-search")
 
 
+LLAMA_EXE = "llama-server.exe" if sys.platform == "win32" else "llama-server"
+
+
+def add_llama(src: str, dest: str) -> None:
+    """llama.cpp's server and its libraries (the CPU variants it picks from at start) -> _internal/llama/, with its licences.
+    Linux keeps the library links (libllama.so.1 -> libllama.so.1.2.0): the tar carries them, the updater accepts links that stay
+    inside the folder. Nothing else of llama.cpp is shipped."""
+    if not os.path.isfile(os.path.join(src, LLAMA_EXE)):
+        raise SystemExit(f"build: LOGOUT_LLAMA_DIR={src} holds no {LLAMA_EXE}")
+    for need in ("LICENSE", "LICENSE-llama.cpp-third-party"):
+        if not os.path.isfile(os.path.join(src, need)):
+            raise SystemExit(f"build: {src}/{need} is missing: llama.cpp is shipped only with its licences")
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(src, dest, symlinks=True)
+    print(f"  llama.cpp: {src} -> {dest} ({sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(dest) for f in fs if not os.path.islink(os.path.join(d, f))) / 1e6:.0f} MB)")
+
+
 def smoke(folder: str) -> None:
     exe = exe_in(folder)
     env = dict(os.environ, ORT_DISABLE_TELEMETRY="1")
@@ -195,6 +212,12 @@ def smoke(folder: str) -> None:
     assert v["frozen"] is True, v
     assert v["launcher"] == release_version(), (v["launcher"], release_version())   # the tag reached the program
     print(f"  version: {v['launcher']}")
+    srv = os.path.join(folder, "_internal", "llama", LLAMA_EXE)
+    if os.path.isfile(srv):                               # the translation server starts from the bundle on this system
+        r = subprocess.run([srv, "--version"], capture_output=True, text=True, timeout=120)
+        print(f"  $ llama-server --version -> {r.returncode} {(r.stdout + r.stderr).strip().splitlines()[-1:]}")
+        if r.returncode:
+            raise SystemExit(f"smoke: the bundled llama-server does not start: {(r.stdout + r.stderr)[-1500:]}")
     imp = json.loads(run("engine", "--check-imports"))
     sv = tuple(int(x) for x in imp["sqlite"].split("."))
     if sv < (3, 43) or not imp.get("fts5_contentless_delete"):
@@ -277,6 +300,11 @@ def main() -> int:
             raise SystemExit(f"build: {dest} is not where the bundle keeps SQLite: cannot replace it")
         shutil.copyfile(so, dest)
         print(f"  SQLite: {so} -> {dest}")
+    llama = os.environ.get("LOGOUT_LLAMA_DIR", "")
+    if llama:                                             # translation answers: llama.cpp's server, built in bundle.yml
+        add_llama(llama, os.path.join(folder, "_internal", "llama"))
+    else:
+        print("  llama.cpp: LOGOUT_LLAMA_DIR not set: this bundle has no translation server (translation stays off)")
     if sys.platform == "win32":
         tray_exe(folder, work)
     with open(os.path.join(folder, "README.txt"), "w", encoding="utf-8", newline="\n") as f:

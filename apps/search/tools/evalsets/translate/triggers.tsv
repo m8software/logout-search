@@ -1,0 +1,101 @@
+# query	text	target  (a translation answer is expected; text = the words translated, target = language code)
+translate thank you to spanish	thank you	es
+translate good morning into french	good morning	fr
+translate i love you in japanese	i love you	ja
+translate where is the bathroom to german	where is the bathroom	de
+translate happy birthday to italian	happy birthday	it
+translate "see you tomorrow" into portuguese	see you tomorrow	pt
+translate how are you to korean	how are you	ko
+translate good night to russian	good night	ru
+translate welcome to arabic	welcome	ar
+translate congratulations to chinese	congratulations	zh
+please translate i am hungry to spanish	i am hungry	es
+translate the meeting is cancelled into dutch	the meeting is cancelled	nl
+translate cheers to polish	cheers	pl
+translate goodbye to turkish	goodbye	tr
+translate thank you very much to vietnamese	thank you very much	vi
+translate peace to hebrew	peace	he
+translate family to hindi	family	hi
+translate friend into greek? 	-	-
+translate gracias from spanish	gracias	en
+translate merci beaucoup from french to english	merci beaucoup	en
+translate danke	danke	en
+translate hola	hola	en
+translate ありがとう	ありがとう	en
+translate 谢谢	谢谢	en
+translate obrigado	obrigado	en
+how do you say hello in spanish	hello	es
+how do you say thank you in japanese	thank you	ja
+how do i say good morning in german	good morning	de
+how do you say i love you in french	i love you	fr
+how would you say excuse me in italian	excuse me	it
+how do you say cheers in korean	cheers	ko
+how do you say beautiful in portuguese	beautiful	pt
+how do you say happy new year in chinese	happy new year	zh
+how do you say water in arabic	water	ar
+how do you say friend in russian	friend	ru
+how do you write love in mandarin	love	zh
+how to say thank you in tagalog	thank you	tl
+how to say hello in hindi	hello	hi
+how do you say good luck in hebrew	good luck	he
+how do you say sorry in thai	sorry	th
+what is hello in spanish	hello	es
+what's thank you in german	thank you	de
+what is love in french	love	fr
+what is cat in japanese	cat	ja
+what is good night in italian	good night	it
+what is beer in czech	beer	cs
+what is welcome in ukrainian	welcome	uk
+what is mother in persian	mother	fa
+what is happy in malay	happy	ms
+what is bread in indonesian	bread	id
+spanish for thank you	thank you	es
+french for good night	good night	fr
+german word for happiness	happiness	de
+japanese word for friend	friend	ja
+italian for beautiful	beautiful	it
+korean word for love	love	ko
+chinese word for luck	luck	zh
+russian for hello	hello	ru
+portuguese word for longing	longing	pt
+arabic word for peace	peace	ar
+hello in spanish	hello	es
+thank you in french	thank you	fr
+good morning in german	good morning	de
+i love you in japanese	i love you	ja
+goodbye in italian	goodbye	it
+happy birthday in korean	happy birthday	ko
+cheers in russian	cheers	ru
+beautiful in chinese	beautiful	zh
+welcome in arabic	welcome	ar
+good luck in portuguese	good luck	pt
+cat in spanish	cat	es
+water in hindi	water	hi
+sorry in vietnamese	sorry	vi
+you're welcome in spanish	you're welcome	es
+good night in dutch	good night	nl
+please in polish	please	pl
+excuse me in turkish	excuse me	tr
+how are you in thai	how are you	th
+friend in hebrew	friend	he
+love in greek	-	-
+gracias in english	gracias	en
+merci in english	merci	en
+arigato in english	arigato	en
+こんにちは in english	こんにちは	en
+привет in english	привет	en
+danke schön meaning	danke schön	en
+te quiero meaning	te quiero	en
+je ne sais quoi meaning	je ne sais quoi	en
+what does hasta la vista mean	hasta la vista	en
+what does carpe diem mean	carpe diem	en
+what does 你好 mean	你好	en
+what does merci mean in english	merci	en
+bonjour translation	bonjour	en
+grazie translation	grazie	en
+hello translated to french	hello	fr
+thank you translation spanish	thank you	es
+good morning translated into japanese	good morning	ja
+I miss you in Spanish	I miss you	es
+Happy New Year in Chinese	Happy New Year	zh
+Where Is The Train Station in German	Where Is The Train Station	de

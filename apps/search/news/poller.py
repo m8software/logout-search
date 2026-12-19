@@ -46,6 +46,7 @@ import urllib.robotparser
 from pathlib import Path
 
 import fx  # noqa: E402  (the ECB's daily reference rates)
+import quakes  # noqa: E402  (USGS earthquakes of the week)
 import recalls  # noqa: E402  (CPSC recall notices)
 import newsdb  # noqa: E402  (Postgres or the NEWS_SQLITE file)
 
@@ -675,6 +676,7 @@ def run(once: bool = False) -> None:
         log(f"{len(feeds)} feeds in the list ({sum(1 for f in feeds if f['section'] == 'mine')} of the user's own)")
     seen_mtime, last_check = settings_mtime(), time.time()
     last_prune = 0.0
+    quakes_due = None                                   # the same, for quakes.step
     recalls_due = None                                  # the same, for recalls.step
     fx_due = None                                       # fx.step reads the last fetch from the news file
     with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
@@ -700,6 +702,7 @@ def run(once: bool = False) -> None:
                     last_prune = time.time()
             list(pool.map(lambda g: [poll_one(f) for f in g], groups))
             fx_due = fx.step(fx_due)                    # at most one small request every 6 h; never raises
+            quakes_due = quakes.step(quakes_due)        # one request every 5 minutes; never raises
             recalls_due = recalls.step(recalls_due)     # at most one request a tick: a day apart once the years are filled; never raises
             if once:
                 return

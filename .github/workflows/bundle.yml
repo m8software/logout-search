@@ -54,6 +54,45 @@ jobs:
               -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_THREADSAFE=1 -Wl,-soname,libsqlite3.so.0 \
               -o /tmp/sqlite-lib/libsqlite3.so.0 /tmp/sqlite-amalgamation-3470200/sqlite3.c -ldl -lpthread -lm
           echo "LOGOUT_SQLITE_SO=/tmp/sqlite-lib/libsqlite3.so.0" >> "$GITHUB_ENV"
+      # translation answers: llama.cpp's server (MIT), built here from its source at a pinned commit (the one the public
+      # site's server image runs), with every CPU variant so it picks the fastest at start, no OpenMP (no extra runtime to
+      # carry), no web page, no downloads of its own. Cached by commit: a rebuild costs ~10 minutes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 0e66caddc718cfabf35b7c04c4097a8cfa26eb4e
+          path: llama-src
+          persist-credentials: false
+      - id: llama-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: llama-pack
+          key: llama-server-${{ runner.os }}-0e66caddc718-pack1
+      - name: Build llama.cpp's server (Linux)
+        if: runner.os == 'Linux' && steps.llama-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S llama-src -B llama-build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
+              -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+              -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN'
+          cmake --build llama-build --target llama-server -j "$(nproc)"
+          python apps/search/installer/bundle/llama_pack.py llama-src llama-build/bin llama-pack
+      - name: Build llama.cpp's server (Windows)
+        if: runner.os == 'Windows' && steps.llama-cache.outputs.cache-hit != 'true'
+        shell: cmd
+        # llama.cpp's own Windows release recipe (clang through its LLVM toolchain file: the CPU variants need it), less OpenMP
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          cmake -S llama-src -B llama-build -G "Ninja Multi-Config" -D CMAKE_TOOLCHAIN_FILE=cmake/x64-windows-llvm.cmake ^
+            -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF ^
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF || exit /b 1
+          cmake --build llama-build --config Release --target llama-server || exit /b 1
+          python apps\search\installer\bundle\llama_pack.py llama-src llama-build\bin\Release llama-pack || exit /b 1
+      - name: Point the bundle at the server
+        shell: bash
+        run: echo "LOGOUT_LLAMA_DIR=$PWD/llama-pack" >> "$GITHUB_ENV"
       - name: Build and smoke-test the bundle
         env:
           ORT_DISABLE_TELEMETRY: "1"

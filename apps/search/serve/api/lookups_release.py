@@ -314,6 +314,10 @@ class ReleaseLookups:
         self.dict = _StringDict(self, "id", "s")       # 2.2 M strings: a dict and its reverse took 1.4 s CPU and 340 MB at every start (trace, 2026-11-17)
         self.sid = _StringDict(self, "s", "id")
         self.pdict = {a: dict(db.execute(f"SELECT id, s FROM {a}.dict")) for a, _r in self.pfiles}
+        # files built since 2026-12-13 index (name_key, city, lat, lon): place_exact then drops far places from the index alone.
+        # Older files index name_key only, and reading lat/lon first there costs more than it saves
+        self.pcover = {a: [r[2] for r in db.execute(f"PRAGMA {a}.index_info(places_name_key)")][-2:] == ["lat", "lon"]
+                       for a, _r in self.pfiles}
         self.pkind = {a: {v: k for k, v in d.items()} for a, d in self.pdict.items()}
         self.place_doc: dict = {}              # place id (as the engine sees it) -> (doc_id, places file, pid), for hours
         self.tables = frozenset(r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")) | {"places"}
@@ -1344,8 +1348,16 @@ class ReleaseLookups:
         keys = p["keys"]
         rows = []
         for a, _role in self.pfiles:
-            ids = [i for (i,) in self.db.execute(f"SELECT pid FROM {a}.places WHERE name_key IN ({qm(keys)}) UNION "
-                                                 f"SELECT pid FROM {a}.places WHERE brand_key IN ({qm(keys)}) AND brand_key <> ''", keys + keys)]
+            # the distance first, from the index (name_key, city, lat, lon): a chain is thousands of places all over the
+            # country, and reading each one's row to drop the far ones was 0.2-1.9 s of disk on public (2026-12-13)
+            if self.pcover.get(a):
+                ids = [i for i, lat, lon in self.db.execute(
+                    f"SELECT pid, lat, lon FROM {a}.places WHERE name_key IN ({qm(keys)}) UNION "
+                    f"SELECT pid, lat, lon FROM {a}.places WHERE brand_key IN ({qm(keys)}) AND brand_key <> ''", keys + keys)
+                    if d_km(lat, lon, p["lat"], p["lon"]) <= p["r"]]
+            else:
+                ids = [i for (i,) in self.db.execute(f"SELECT pid FROM {a}.places WHERE name_key IN ({qm(keys)}) UNION "
+                                                     f"SELECT pid FROM {a}.places WHERE brand_key IN ({qm(keys)}) AND brand_key <> ''", keys + keys)]
             rows += self._place_rows(a, ids, p["lat"], p["lon"], p["r"])
         rows = self._place_ids(sorted(rows, key=lambda x: x[8])[:40])
         return [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[9], r[10], r[8]) for r in rows]
