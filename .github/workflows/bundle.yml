@@ -85,6 +85,9 @@ jobs:
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
           call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          rem Visual Studio's C++ library wants the Clang it ships with (VS 18: Clang 22), newer than the runner's own LLVM
+          if exist "%VS%\VC\Tools\Llvm\x64\bin\clang.exe" set "PATH=%VS%\VC\Tools\Llvm\x64\bin;%PATH%"
+          clang --version || exit /b 1
           cmake -S llama-src -B llama-build -G "Ninja Multi-Config" -D CMAKE_TOOLCHAIN_FILE=cmake/x64-windows-llvm.cmake ^
             -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF ^
             -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF || exit /b 1
