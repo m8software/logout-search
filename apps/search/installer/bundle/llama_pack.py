@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack llama.cpp's server for the program download (translation answers): the server, its libraries, llama.cpp's
+"""Pack llama.cpp's server for the program download (#850, translation answers): the server, its libraries, llama.cpp's
 LICENSE and one file with the licences of the code it carries from others (vendor/, licenses/). bundle.yml builds the server
 from source at the commit pinned there, runs this, and points build.py at the result with LOGOUT_LLAMA_DIR.
 
@@ -70,8 +70,13 @@ def main(argv) -> int:
                 shutil.copy2(p, os.path.join(out, f))
             n += 1
     shutil.copyfile(os.path.join(src, "LICENSE"), os.path.join(out, "LICENSE"))
+    extra = []                                           # licences a published build carries beside its libraries (LLVM's OpenMP, Windows)
+    for f in sorted(os.listdir(bin_dir)):
+        if f.upper().startswith("LICENSE") and os.path.isfile(os.path.join(bin_dir, f)):
+            with open(os.path.join(bin_dir, f), encoding="utf-8", errors="replace") as fh:
+                extra.append(f"==== {f} (with the build)\n\n{fh.read().strip()}\n")
     with open(os.path.join(out, "LICENSE-llama.cpp-third-party"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(third_party(src))
+        f.write(third_party(src) + ("\n" + "\n".join(extra) if extra else ""))
     print(f"llama_pack: {n} files -> {out}")
     return 0
 
