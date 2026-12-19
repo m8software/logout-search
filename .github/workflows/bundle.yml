@@ -87,7 +87,7 @@ jobs:
           set -euo pipefail
           curl -fsSL --retry 3 -o llama-win.zip https://github.com/ggml-org/llama.cpp/releases/download/b13492/llama-b13492-bin-win-cpu-x64.zip
           echo "b9b9a021a706852e178349dc5cc3d94f33df0afb0231618dc741d96ae2f840c8  llama-win.zip" | sha256sum -c -
-          mkdir llama-win && unzip -q llama-win.zip -d llama-win
+          python -m zipfile -e llama-win.zip llama-win
           python apps/search/installer/bundle/llama_pack.py llama-src llama-win llama-pack
       - name: Point the bundle at the server
         shell: bash
