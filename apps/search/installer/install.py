@@ -1380,6 +1380,13 @@ ADDONS = {
                   "what": "passages of scripture in the card, with a choice of version: Bible, Tanakh, Quran, Bhagavad Gita, Dhammapada, Baltimore Catechism (SEARCH_SCRIPTURE)"},
     "words": {"file": "words.sqlite", "env": "SEARCH_WORDS",
               "what": "word definitions, from Open English WordNet: \"define ephemeral\" (SEARCH_WORDS)"},
+    "works": {"file": "works.sqlite", "env": "SEARCH_WORKS",
+              "what": "a person's films and albums, from Wikidata: \"movies with tom hanks\" (SEARCH_WORKS)"},
+    "meds": {"file": "meds.json.gz", "env": "SEARCH_MEDS",
+             "what": "what a medicine's U.S. label says, quoted from openFDA: \"ibuprofen side effects\" (SEARCH_MEDS)"},
+    # read by the engine's translation server (serve/api/translate_local.py), which the program download carries
+    "translate": {"file": "Hy-MT2-1.8B-Q4_K_M.gguf", "env": "SEARCH_TRANSLATE_MODEL",
+                  "what": "translations in the answer box, on this computer: \"hello in spanish\", 36 languages, about 1.1 GB (SEARCH_TRANSLATE_MODEL)"},
     # read by the peer (native_host.near_map), not by the search engine: the page asks this computer for the map, never the public site
     "nearmap": {"file": "nearmap.sqlite", "env": "LOGOUT_NEARMAP",
                 "what": "the small map in the Nearby box, drawn on this computer: US streets, about 3 GB (LOGOUT_NEARMAP)"},
@@ -2081,6 +2088,8 @@ PUBLIC_ONLY = {
     "SEARCH_ORT_PREPACK": "speed/memory per machine, not results",
     "SEARCH_CE_THREADS": "CPU per machine, not results",
     "SEARCH_CACHE_MAX": "memory per machine, not results",
+    "SEARCH_TRANSLATE_URL": "public's translation service is a container of its own; an install starts llama.cpp's server itself "
+                            "(SEARCH_TRANSLATE_BIN and SEARCH_TRANSLATE_MODEL, with the translate add-on)",
 }
 
 

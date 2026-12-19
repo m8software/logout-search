@@ -618,6 +618,9 @@ class Facts(ReleaseTable):
     def _pid(self, prop: str) -> int:
         return next((pid for pid, p in self.props.items() if p["prop"] == prop), -1)
 
+    def class_qid(self, cls: str) -> str:
+        return self.q("SELECT qid FROM list_classes WHERE cls = ?", cls)[0][0]
+
     def list_card(self, cls: str, genre: str | None, lo: int, hi: int, lk) -> dict | None:
         """The most viewed articles of the class in those years (lists.pv = the release's pageviews), genre-filtered
         by substring of the Wikidata genre labels."""

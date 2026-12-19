@@ -15,6 +15,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import re
 import os
 import shlex
 import shutil
@@ -799,7 +800,9 @@ def read_add_files(state_path: str) -> list:
     """The optional file add-files.tsv beside the state file: one line per file to add to the next release, `PATH IN THE RELEASE<TAB>SOURCE FILE`.
     Absent (the normal case): nothing. It exists for a file a release must gain without a new base: the fp32 reranker models/rerank-turbo/model.onnx
     beside the int8 file (2026-12-09: the program that loads only model.onnx could not start on a release that held only model_int8.onnx).
-    A release that already holds the path is left alone, so the file may stay after its day; later releases carry the file by hard link."""
+    A release that already holds the path is left alone, so the file may stay after its day; later releases carry the file by hard link.
+    A third column `replace SHA256` swaps a file the release already holds for the source, whose sha256 must be SHA256: the places files with
+    the wider index, same rows. Once a release holds that file it is left alone again, so the line too may stay after its day."""
     p = os.path.join(os.path.dirname(os.path.abspath(state_path)), ADD_FILES_NAME)
     if not os.path.isfile(p):
         return []
@@ -808,27 +811,37 @@ def read_add_files(state_path: str) -> list:
         line = line.rstrip("\n")
         if not line.strip() or line.startswith("#"):
             continue
-        rel, _, src = line.partition("\t")
-        rel, src = rel.strip(), src.strip()
+        rel, src, *more = [x.strip() for x in line.split("\t")] + ([""] if "\t" not in line else [])
         if not rel or not src or rel.startswith("/") or ".." in rel.split("/") or not os.path.isfile(src):
             raise RuntimeError(f"{p}: bad line {line!r} (PATH IN THE RELEASE<TAB>SOURCE FILE; the source must exist)")
-        out.append((rel, src))
+        if not more:
+            out.append((rel, src))
+            continue
+        how, _, sha = more[0].partition(" ")
+        if len(more) > 1 or how != "replace" or not re.fullmatch(r"[0-9a-f]{64}", sha.strip()):
+            raise RuntimeError(f"{p}: bad line {line!r} (the third column is 'replace SHA256')")
+        out.append((rel, src, sha.strip()))
     return out
+
 
 
 def add_release_files(rel_dir: str, adds: list) -> list:
     """Copy each (path, source) of read_add_files into the release folder unless the path is already there. A copy, never a link: the source is
     another job's file. -> the paths added."""
     done = []
-    for rel, src in adds:
+    for rel, src, *sha in adds:
         dst = os.path.join(rel_dir, *rel.split("/"))
         if os.path.exists(dst):
-            continue
+            # replace: only while the release still holds another file (the size first: the hash is read only for an equal size)
+            if not sha or (os.path.getsize(dst) == os.path.getsize(src) and uc.sha256_file(dst) == sha[0]):
+                continue
+        if sha and uc.sha256_file(src) != sha[0]:
+            raise RuntimeError(f"add-files.tsv: {src} is not the file named for {rel} (sha256 differs); nothing replaced")
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         tmp = dst + ".adding.lock"            # the manifest never lists a .lock file, so a copy cut short is not shipped
         shutil.copyfile(src, tmp)
         os.chmod(tmp, 0o444)
-        os.replace(tmp, dst)
+        os.replace(tmp, dst)                  # a new inode: the previous release's hard link to the old file is not touched
         done.append(rel)
     return done
 

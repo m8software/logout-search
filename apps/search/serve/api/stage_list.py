@@ -584,8 +584,11 @@ def se_ix_lookup(q: str, n: int | None = None) -> list[tuple]:
     ok = True
     for op in (" AND ", " OR "):
         try:
+            # the best n are chosen from the index alone, then their rows are read: joined first, every match's row (with
+            # its snippet) was read and sorted to keep n (cold 540 -> 28 ms, warm 165 -> 118 ms; 2026-12-13)
             rows = db.execute("SELECT s.site, s.qid, s.title, s.score, s.acc, s.asker, s.answerer, s.aid, s.adate, s.snip "
-                              "FROM fts JOIN s ON s.id = fts.rowid WHERE fts MATCH ? ORDER BY bm25(fts, 6.0, 2.0, 1.0, 1.0) LIMIT ?",
+                              "FROM (SELECT rowid AS i, bm25(fts, 6.0, 2.0, 1.0, 1.0) AS b FROM fts WHERE fts MATCH ? ORDER BY b LIMIT ?) t "
+                              "CROSS JOIN s ON s.id = t.i ORDER BY t.b",
                               (op.join(f'"{w}"' for w in words[:12]), n)).fetchall()
         except sqlite3.Error:
             rows, ok = [], False

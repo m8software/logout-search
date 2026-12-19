@@ -398,9 +398,10 @@ def last_json(text: str) -> dict:
     return {}
 
 
-def addons_update(data: str, program: list, source: str, pubkey: str, platform: str, runner=subprocess.run) -> dict:
+def addons_update(data: str, program: list, source: str, pubkey: str, platform: str, runner=subprocess.run, skip=()) -> dict:
     """The signed add-ons public and a home server run with (wikilinks, se-howto: install.ADDONS): each one that fits
-    this data and is missing, older than the published one, or damaged is installed. -> {"action", "installed": [...]}"""
+    this data and is missing, older than the published one, or damaged is installed. skip: names this program cannot use (the
+    translate add-on without llama.cpp's server, as in the Docker image), never downloaded. -> {"action", "installed": [...]}"""
     kw = {"creationflags": 0x00004000 | 0x08000000} if platform == "win32" else {"preexec_fn": lambda: os.nice(10)}
     r = runner(program + ["addon", "list", "--dest", data, "--source", source, "--pubkey", pubkey],
                capture_output=True, text=True, timeout=600, **kw)
@@ -410,7 +411,7 @@ def addons_update(data: str, program: list, source: str, pubkey: str, platform: 
     have = {a["name"]: a for a in got.get("installed") or []}
     done = []
     for a in got.get("available") or []:
-        if not a.get("fits_current") or "unavailable" in a:
+        if not a.get("fits_current") or "unavailable" in a or a.get("name") in skip:
             continue
         h = have.get(a["name"])
         if h and h.get("version") == a.get("version") and h.get("intact") and h.get("fits_current"):
@@ -732,7 +733,7 @@ def is_network_error(exc: BaseException | None, why: str = "") -> bool:
 # ================================================================================================ one check
 def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, program: list, source: str, pubkey: str,
           fetch=None, opener=None, runner=subprocess.run, now=None, port: int | None = None, has_se: bool = False,
-          selftest_run=None, wait=wait_inbox) -> str | None:
+          selftest_run=None, wait=wait_inbox, addon_skip=()) -> str | None:
     """Data first, then the program (see step 4). -> None, "restart" (the caller stops the engine and exits EXIT_RESTART) or
     "handed-over" (Windows: the setup program takes over and closes this program). port: the running engine's, for the
     in-place test of a new answers file."""
@@ -790,7 +791,7 @@ def check(base: str, data: str, *, platform: str, mine: str, app_dir: str, progr
         result.append("data update failed")
     if s.get("addons", True) is not False:            # "addons": false in the state file: none installed for you
         try:
-            a = addons_update(data, program, source, pubkey, platform, runner)
+            a = addons_update(data, program, source, pubkey, platform, runner, skip=addon_skip)
             s["addon_result"] = a
             if a["action"] == "restart":
                 part_net_err["addons"] = False

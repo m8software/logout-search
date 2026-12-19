@@ -100,6 +100,33 @@ DEFAULTS = {
                    "without warranty. Changes: definitions, pronunciations, irregular forms, synonyms and opposites selected and stored in a new layout by Logout "
                    "(tools/build_words.py); their text is unchanged.\n\n" + _licence("WNDB_License-OEWN.txt")),
     },
+    "translate": {
+        "title": "Translation model (Hy-MT2-1.8B-Q4_K_M.gguf)",
+        "description": "Tencent's Hy-MT2 1.8B translation model, 4-bit (Q4_K_M), for translations in the answer box: \"hello in spanish\", "
+                       "\"translate gracias\", 36 languages. Run on this computer by llama.cpp's server, which the program carries. "
+                       "The file is Tencent's, unmodified (huggingface.co/tencent/Hy-MT2-1.8B-GGUF).",
+        "licence": ("Apache-2.0", "https://www.apache.org/licenses/LICENSE-2.0"),
+        "notice": ("Hy-MT2-1.8B-GGUF by Tencent, from https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF, the file Hy-MT2-1.8B-Q4_K_M.gguf, "
+                   "unmodified. Its licence follows in full.\n\n" + _licence("LICENSE-Hy-MT2-1.8B-GGUF.txt")),
+    },
+    "works": {
+        "title": "Films and albums by person (works.sqlite)",
+        "description": "Films and albums with an English Wikipedia article, their year, and who directed, appears in or performed them, for searches like "
+                       "\"movies with tom hanks\". Built by tools/build_works.py.",
+        "licence": ("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+        "notice": ("Contains data from Wikidata (https://www.wikidata.org), available under the Creative Commons CC0 1.0 Universal "
+                   "public domain dedication. Changes: the director, cast and performer statements of films and albums joined to English Wikipedia "
+                   "titles and stored in a new layout by Logout (tools/build_works.py). This file is shared under CC0 1.0."),
+    },
+    "meds": {
+        "title": "Passages of medicine labels (meds.json.gz)",
+        "description": "What the U.S. labels of medicines say about side effects, uses and warnings, quoted unaltered, for searches like "
+                       "\"ibuprofen side effects\". Built by tools/build_meds.py.",
+        "licence": ("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+        "notice": ("Contains data from openFDA (https://open.fda.gov), available under the Creative Commons CC0 1.0 Universal public domain "
+                   "dedication. FDA: \"Do not rely on openFDA to make decisions regarding medical care.\" Changes: passages chosen from the labels and stored in a "
+                   "new layout by Logout (tools/build_meds.py); their text is unaltered. Not endorsed by FDA. This file is shared under CC0 1.0."),
+    },
     "scripture": {
         "title": "Scripture passages (scripture.sqlite)",
         "description": "The text of the Bible (six English translations including the Douay-Rheims, the JPS 1917 Tanakh, Hebrew and Greek), the Quran (Arabic, the "

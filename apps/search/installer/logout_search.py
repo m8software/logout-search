@@ -84,6 +84,22 @@ except OSError:
     pass
 
 
+def translate_bin() -> str:
+    """llama.cpp's server, for translation answers: the program download carries it in _internal/llama/ (bundle/build.py).
+    LOGOUT_LLAMA_SERVER names another one. None: translation stays off (a run from source, the Docker image)."""
+    own = os.environ.get("LOGOUT_LLAMA_SERVER", "").strip()
+    if own:
+        return own if os.path.isfile(own) else ""
+    if not FROZEN:
+        return ""
+    p = os.path.join(bundle_dir(), "llama", "llama-server.exe" if PLATFORM == "win32" else "llama-server")
+    return p if os.path.isfile(p) else ""
+
+
+def addon_skip() -> tuple:
+    """The add-ons this program cannot use, so never downloads: translate (1.1 GB) without llama.cpp's server."""
+    return () if translate_bin() else ("translate",)
+
 def engine_dir() -> str:
     """Where search_api.py and its modules are on disk: the bundle's `engine/`, or serve/api in the checkout."""
     if FROZEN:
@@ -297,6 +313,8 @@ def start(a) -> None:
                 say("updated: starting again with the new version")
                 sys.exit(EXIT_RESTART)
             raise
+    if env.get("SEARCH_TRANSLATE_MODEL") and translate_bin():
+        env["SEARCH_TRANSLATE_BIN"] = translate_bin()       # with the `translate` add-on: the engine starts the server when asked
     if a.print_env:
         print(install.format_env(env, a.format or ("cmd" if PLATFORM == "win32" else "posix")))
         return
@@ -401,7 +419,7 @@ def updater_context(data: str, port=None, has_se: bool = False):
 
     def run_check():
         return au.check(base, data, platform=PLATFORM, mine=VERSION, app_dir=app_dir, program=program(),
-                        source=DATA_SOURCE, pubkey=DATA_PUBKEY, port=port, has_se=has_se)
+                        source=DATA_SOURCE, pubkey=DATA_PUBKEY, port=port, has_se=has_se, addon_skip=addon_skip())
     return base, run_check
 
 
@@ -898,8 +916,11 @@ def setup(a) -> int:
         except OSError as e:
             say(f"could not copy the program to {app}: {e}\nIf logout search is already running, stop it (or sign out and in) and run this again.")
             return 1
+        no_browser = bool(getattr(a, "no_browser", False)
+                          or os.environ.get("LOGOUT_SEARCH_NO_BROWSER", "").strip().lower() in ("1", "true", "yes"))
         rc = subprocess.call([os.path.join(app, exe_name()), "setup", "--dest", base, "--port", str(a.port), "--copied"]
-                             + (["--pin", a.pin] if a.pin else []))
+                             + (["--pin", a.pin] if a.pin else [])
+                             + (["--no-browser"] if no_browser else []))
         return rc
     say(f"2/5  downloading the search data to {data}\n     about 11 GB; it is safe to stop and run this again, it carries on where it stopped")
     os.environ["LOGOUT_INSTALL_QUIET"] = "1"
@@ -918,7 +939,7 @@ def setup(a) -> int:
         say(f"     (warm-up files not prepared: {type(e).__name__}); the first start builds them")
     import autoupdate as au
     say("     and what public uses beside it: the add-ons (Wikipedia links, how-to answers, the card's sections and links) and the hand-picked lists")
-    for what, step in (("add-ons", lambda: au.addons_update(data, program(), DATA_SOURCE, DATA_PUBKEY, PLATFORM)),
+    for what, step in (("add-ons", lambda: au.addons_update(data, program(), DATA_SOURCE, DATA_PUBKEY, PLATFORM, skip=addon_skip())),
                        ("hand-picked lists", lambda: au.lists_update(data, program(), DATA_SOURCE, PLATFORM))):
         try:
             step()
@@ -957,9 +978,13 @@ def setup(a) -> int:
     say("5/5  waiting for the engine to answer (the first start reads the index into memory)")
     ready = install.wait_ready(a.port, lambda: True, timeout=600.0) == "ready"
     say("")
+    no_browser = bool(getattr(a, "no_browser", False)
+                      or os.environ.get("LOGOUT_SEARCH_NO_BROWSER", "").strip().lower() in ("1", "true", "yes"))
     if ready:
-        fr = first_run(a.port, data)
-        if fr.get("page_connected"):
+        fr = first_run(a.port, data, no_browser=no_browser)
+        if fr.get("headless") and fr.get("ok"):
+            say("Done (headless). Your engine answers searches at http://127.0.0.1:%d" % a.port)
+        elif fr.get("page_connected"):
             say("Done. https://search.logout.cloud is open\n"
                 "  on this computer: it is answered here, by your own engine\n"
                 "  on your phone, on the same Wi-Fi: tap Pair, and it uses this computer from anywhere")
@@ -974,7 +999,7 @@ def setup(a) -> int:
 PAGE_URL = "https://search.logout.cloud/"
 
 
-def first_run(port: int, data: str, *, wait=None, opener=None, link=None, pair=None, seen=None, now=None, intake=None) -> dict:
+def first_run(port: int, data: str, *, wait=None, opener=None, link=None, pair=None, seen=None, now=None, intake=None, no_browser: bool = False) -> dict:
     """The end of setup (owner 2026-11-18: "when the installer is done it works out of the gate, no refresh, no extra steps").
     1. wait until this computer's engine is warm, signed in to the rendezvous and quick (firstrun.local_link);
     2. only then open the page, auto-paired for this browser (#pair=...&engine=1);
@@ -1013,6 +1038,10 @@ def first_run(port: int, data: str, *, wait=None, opener=None, link=None, pair=N
     else:
         say(f"     the answers are not all in yet ({ia.get('why')}): searches for stored names take a little longer for a few minutes; the page works")
     r["intake"] = ia
+    if no_browser:
+        say("     headless setup (--no-browser): skipping browser open and page-seen check")
+        write("ready (headless)", True, ok=True, opened=False, headless=True)
+        return {**r, "ok": True, "opened": False, "page_connected": False, "headless": True}
     frag = ""
     try:
         frag = pair() or ""
@@ -1587,6 +1616,7 @@ def main(argv=None) -> int:
     se.add_argument("--print", action="store_true", help="show the steps; change nothing")
     se.add_argument("--copied", action="store_true", help=argparse.SUPPRESS)
     se.add_argument("--pin", help="set the admin PIN at the end (4 to 8 digits); also LOGOUT_SEARCH_PIN")
+    se.add_argument("--no-browser", action="store_true", help="headless install: skip opening a browser and waiting for page-seen (also LOGOUT_SEARCH_NO_BROWSER=1)")
     sp.add_parser("net-check", help="one HTTPS request to where the data comes from (is this system's certificate list found?)")
     sp.add_parser("engine", add_help=False)             # internal: run search_api.py (what `start` spawns)
     sp.add_parser("_update-apply", add_help=False)      # internal: update_apply.py's main (what `update` spawns)

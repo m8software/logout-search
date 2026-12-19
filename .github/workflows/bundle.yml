@@ -54,6 +54,44 @@ jobs:
               -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_THREADSAFE=1 -Wl,-soname,libsqlite3.so.0 \
               -o /tmp/sqlite-lib/libsqlite3.so.0 /tmp/sqlite-amalgamation-3470200/sqlite3.c -ldl -lpthread -lm
           echo "LOGOUT_SQLITE_SO=/tmp/sqlite-lib/libsqlite3.so.0" >> "$GITHUB_ENV"
+      # translation answers: llama.cpp's server (MIT) at one pinned commit (its release b13492). Linux: built here from the
+      # source, with every CPU variant so it picks the fastest at start, no OpenMP (no extra runtime to carry). Windows: llama.cpp's
+      # own published build of that commit. No web page, no downloads of its own. Cached: a Linux rebuild costs ~10 minutes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 4f883fdd5019aba8150589e18f897e3a35819aa2 # b13492
+          path: llama-src
+          persist-credentials: false
+      - id: llama-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: llama-pack
+          key: llama-server-${{ runner.os }}-b13492-pack1
+      - name: Build llama.cpp's server (Linux)
+        if: runner.os == 'Linux' && steps.llama-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S llama-src -B llama-build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
+              -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+              -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN'
+          cmake --build llama-build --target llama-server -j "$(nproc)"
+          python apps/search/installer/bundle/llama_pack.py llama-src llama-build/bin llama-pack
+      - name: Take llama.cpp's own Windows build of the same commit
+        if: runner.os == 'Windows' && steps.llama-cache.outputs.cache-hit != 'true'
+        shell: bash
+        # llama.cpp's release b13492 is the commit checked out above. Its Windows build is taken as published, by checksum: building
+        # it here hung the runner's compiler (Visual Studio 18 with Clang 22, 2026-12-19). The licences still come from the checkout.
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o llama-win.zip https://github.com/ggml-org/llama.cpp/releases/download/b13492/llama-b13492-bin-win-cpu-x64.zip
+          echo "b9b9a021a706852e178349dc5cc3d94f33df0afb0231618dc741d96ae2f840c8  llama-win.zip" | sha256sum -c -
+          python -m zipfile -e llama-win.zip llama-win
+          python apps/search/installer/bundle/llama_pack.py llama-src llama-win llama-pack
+      - name: Point the bundle at the server
+        shell: bash
+        run: echo "LOGOUT_LLAMA_DIR=$PWD/llama-pack" >> "$GITHUB_ENV"
       - name: Build and smoke-test the bundle
         env:
           ORT_DISABLE_TELEMETRY: "1"

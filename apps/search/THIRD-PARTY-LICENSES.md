@@ -155,6 +155,19 @@ Built by `tools/build_words.py` and read by `serve/api/word_answers.py` (`SEARCH
 Copyright 2011 by Princeton University, under the WordNet License (both texts: `release/licenses/`). Changed: selected and stored
 in a new layout; the definitions' wording is unchanged. Credit shown with every definition: "Open English WordNet, CC BY 4.0".
 
+## Films and albums by person (the `works` add-on, `works.sqlite`)
+
+Built by `tools/build_works.py` and read by `serve/api/works_answers.py` (`SEARCH_WORKS`). Contains data from Wikidata
+(<https://www.wikidata.org>), available under CC0 1.0: the director, cast and performer statements of films and albums with an English
+Wikipedia article. Only names, years and links are kept. "Wikidata" is named on every card, though CC0 asks for nothing.
+
+## Medicine labels (the `meds` add-on, `meds.json.gz`)
+
+Built by `tools/build_meds.py` and read by `serve/api/med_answers.py` (`SEARCH_MEDS`). Contains data from openFDA
+(<https://open.fda.gov>), available under CC0 1.0: passages of U.S. medicine labels as their makers filed them, quoted unaltered.
+FDA: "Do not rely on openFDA to make decisions regarding medical care." That line, the maker and the label's date are on every card.
+FDA does not endorse this program.
+
 ## Scripture passages (the `scripture` add-on, `scripture.sqlite`)
 
 Built by `tools/build_scripture.py` and read by `serve/api/scripture.py` (`SEARCH_SCRIPTURE`). Only texts whose licence

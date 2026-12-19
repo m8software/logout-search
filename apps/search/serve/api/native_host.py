@@ -41,6 +41,8 @@ INSTANT_KEYS = ("suggest", "phrases", "results", "confident", "card", "answer", 
                 "mine",                           # "From your sources": own feed items of any age (2026-11-13)
                 "kinds", "weather",               # "Top <kind>" box; a town's forecast (2026-10-01)
                 "flights", "ontime",              # an airport's delays; a flight number's on-time record
+                "operators",                      # what site:, -word and quotes did to the list (operators.py)
+                "info",                           # a small card of public facts (info_card.py)
                 "recalls",                        # CPSC recall notices (recall_answers.py)
                 "scripture")                      # a passage of scripture with its versions (scripture.py)
 RESULT_KEYS = ("url", "title", "content", "source", "official", "lat", "lon",   # lat/lon: a place's point, for directions
