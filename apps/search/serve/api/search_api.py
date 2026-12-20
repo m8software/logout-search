@@ -4126,7 +4126,28 @@ if not TRANSLATE_URL:
             _translate_home.append(_home_server)
     except Exception as _e:  # noqa: BLE001
         print(f"translation off: {type(_e).__name__}", file=sys.stderr)
-TRANSLATE_ON = bool(TRANSLATE_URL or _translate_home)
+TRANSLATE_TABLE = os.environ.get("SEARCH_TRANSLATE_TABLE", "").strip()    # the ready-answers table: common phrases, no model call
+_translate_table: list = []         # [translate_answers.Table], opened on the first translation search
+if TRANSLATE_TABLE and not os.path.isfile(TRANSLATE_TABLE):
+    TRANSLATE_TABLE = ""
+TRANSLATE_ON = bool(TRANSLATE_URL or _translate_home or TRANSLATE_TABLE)
+TRANSLATE_MODEL_ON = bool(TRANSLATE_URL or _translate_home)
+
+
+def _table():
+    """The ready-answers table or None; a bad file costs the table, never the model's answers."""
+    global TRANSLATE_TABLE
+    if not TRANSLATE_TABLE:
+        return None
+    if not _translate_table:
+        try:
+            import translate_answers
+            _translate_table.append(translate_answers.Table(TRANSLATE_TABLE))
+        except Exception as e:  # noqa: BLE001
+            print(f"translation table off: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            TRANSLATE_TABLE = ""
+            return None
+    return _translate_table[0]
 _translated: OrderedDict = OrderedDict()       # q -> answer, successes only (a timeout is asked again)
 _translated_lock = threading.Lock()
 
@@ -4170,13 +4191,22 @@ def translate_wanted(q: str) -> bool:
 
 def translate_warm(q: str) -> None:
     """Typing a translation on a home install: start the server now, so the submitted search finds it ready."""
-    if _translate_home and translate_wanted(q):
-        _translate_home[0].warm()
+    if not (_translate_home and translate_wanted(q)):
+        return
+    try:                                # a text the table answers never starts the 2 GB server
+        import translate_answers
+        got = translate_answers.parse(q, _words_store[0].known if _words_store else None)
+        if got and translate_answers.from_table(got[0], got[1], _table()) is not None:
+            return
+    except Exception:  # noqa: BLE001
+        pass
+    _translate_home[0].warm()
 
 
 def translate_answer(q: str) -> dict | None:
     """"translate thank you to spanish", "gracias in english" (translate_answers.py): asked only on a full search,
-    never while typing and never stored. Off without SEARCH_TRANSLATE_URL (public) or the home server's files."""
+    never while typing and never stored. A text in the ready-answers table (SEARCH_TRANSLATE_TABLE) is answered from
+    it with no model call; the rest by the service (SEARCH_TRANSLATE_URL, public) or the home server. Off without any of them."""
     if not TRANSLATE_ON:
         return None
     import translate_answers
@@ -4193,7 +4223,7 @@ def translate_answer(q: str) -> dict | None:
         if key in _translated:
             _translated.move_to_end(key)
             return _translated[key]
-    got = translate_answers.answer(q, known, _translate_ask)
+    got = translate_answers.answer(q, known, _translate_ask if TRANSLATE_MODEL_ON else None, _table())
     if got:
         with _translated_lock:
             _translated[key] = got
@@ -8128,7 +8158,7 @@ def startup_warm() -> bool:
         # cold pages of the big postings files cost the +142-198 s requests of 1.8-5 s on buildbox (wiki 1.8 s, sites 2.0 s: T1, 2026-11-17)
         small_a = [r for r in small if r[2] <= (100 << 20)]
         small_b = [r for r in small if r[2] > (100 << 20)]       # signals.bin, the wiki term dictionary: after the codes when the room is short
-        for envn in ("SEARCH_SE_INDEX", "SEARCH_WIKILINKS", "SEARCH_CARDLINKS", "SEARCH_SITENAV", "SEARCH_SCRIPTURE", "SEARCH_WORDS", "SEARCH_WORKS", "SEARCH_MEDS"):      # the add-ons beside the release: the first how-to question read the
+        for envn in ("SEARCH_SE_INDEX", "SEARCH_WIKILINKS", "SEARCH_CARDLINKS", "SEARCH_SITENAV", "SEARCH_SCRIPTURE", "SEARCH_WORDS", "SEARCH_WORKS", "SEARCH_MEDS", "SEARCH_TRANSLATE_TABLE"):      # the add-ons beside the release: the first how-to question read the
             ap = os.environ.get(envn, "").strip()                                                    # Stack Exchange index cold, 1-1.8 s of waiting (buildbox, 2026-11-18)
             try:
                 asz = os.path.getsize(ap) if ap else 0

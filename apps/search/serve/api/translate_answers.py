@@ -24,13 +24,15 @@ import re
 MAX_TEXT = 200
 
 # Hy-MT2's languages (its model card tags), by the names a search uses. Code -> display name.
+# Not listed: Mongolian and Kazakh. The model writes them in the traditional Mongolian and the Arabic script (the small one
+# answered "hello in mongolian" in Burmese letters), where a search wants Cyrillic (2026-12-19).
 LANGS = {
     "en": "English", "zh": "Chinese", "fr": "French", "pt": "Portuguese", "es": "Spanish", "ja": "Japanese",
     "tr": "Turkish", "ru": "Russian", "ar": "Arabic", "ko": "Korean", "th": "Thai", "it": "Italian", "de": "German",
     "vi": "Vietnamese", "ms": "Malay", "id": "Indonesian", "tl": "Filipino", "hi": "Hindi", "pl": "Polish",
     "cs": "Czech", "nl": "Dutch", "km": "Khmer", "my": "Burmese", "fa": "Persian", "gu": "Gujarati", "ur": "Urdu",
     "te": "Telugu", "mr": "Marathi", "he": "Hebrew", "bn": "Bengali", "ta": "Tamil", "uk": "Ukrainian",
-    "bo": "Tibetan", "kk": "Kazakh", "mn": "Mongolian", "ug": "Uyghur",
+    "bo": "Tibetan", "ug": "Uyghur",
 }
 ALIASES = {
     "mandarin": "zh", "chinese mandarin": "zh", "simplified chinese": "zh", "tagalog": "tl", "farsi": "fa",
@@ -180,14 +182,66 @@ def clean(out: str, text: str) -> str | None:
     return out
 
 
-def answer(q: str, known, ask) -> dict | None:
+TABLE_APP_ID, TABLE_FORMAT = 0x54524E54, 1       # "TRNT": the ready-answers table
+
+
+def table_key(text: str) -> str:
+    """How the ready-answers table names an English text: case, punctuation and spacing do not matter, an apostrophe does
+    (the table also lists the common text without it). The builder (tools/build_translate_table.py) uses this function."""
+    import unicodedata
+    t = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w' ]", " ", t)).strip()
+
+
+class Table:
+    """translate-table.sqlite, read-only, one connection per thread: t(key, lang, n, out, note), the translations of common
+    English words and phrases made ahead of time by the large Hy-MT2 model and checked. note is "" or a short label
+    that tells two meanings of one text apart ("animal", "sports bat")."""
+
+    def __init__(self, path: str):
+        import threading
+        self.path = path
+        self._local = threading.local()
+        if self.db.execute("PRAGMA application_id").fetchone()[0] != TABLE_APP_ID or self.db.execute("PRAGMA user_version").fetchone()[0] != TABLE_FORMAT:
+            raise RuntimeError(f"{path}: not a translation table of format {TABLE_FORMAT}")
+
+    @property
+    def db(self):
+        import sqlite3
+        c = getattr(self._local, "db", None)
+        if c is None:
+            c = self._local.db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False)
+        return c
+
+    def get(self, text: str, target: str) -> list:
+        """[(translation, label), ...] in the table's order, [] when the text is not listed for that language."""
+        return self.db.execute("SELECT out, note FROM t WHERE key = ? AND lang = ? ORDER BY n", (table_key(text), target)).fetchall()
+
+
+def from_table(text: str, target: str, table) -> str | None:
+    """The table's answer as one line: "Murciélago (animal) · Bate (sports bat)" when the text has two meanings."""
+    if table is None or target == "en":
+        return None
+    rows = table.get(text, target)
+    if not rows:
+        return None
+    if len(rows) == 1:
+        return rows[0][0]
+    return " · ".join(f"{o} ({n})" if n else o for o, n in rows)
+
+
+def answer(q: str, known, ask, table=None) -> dict | None:
+    """`ask` may be None: then only the table answers (an install without the translation server)."""
     got = parse(q, known)
     if got is None:
         return None
     text, target = got
-    out = clean(ask(text, LANGS[target]), text)
+    out = from_table(text, target, table)
+    ready = out is not None
+    if out is None and ask is not None:
+        out = clean(ask(text, LANGS[target]), text)
     if out is None:
         return None
     return {"answer": out, "title": f"“{text}” in {LANGS[target]}",
             "detail": "Machine translation, Hy-MT2 (Tencent, Apache 2.0)",
-            "question": "translate", "source": "Hy-MT2", "target": target}
+            "question": "translate", "source": "Hy-MT2", "target": target, **({"ready": True} if ready else {})}

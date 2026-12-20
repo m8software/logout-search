@@ -120,7 +120,11 @@ ContentParts.put = _put
 # loop on moves the builder's fingerprint (every stored answer becomes "another engine's") and turning it off moves it back: no rollback.
 # SEARCH_SCRIPTURE (2026-12-08) is here for the same reason: the passage card is drawn per request beside the stored answer, and an engine
 # given the scripture file must still read the answers a builder without it stored. SEARCH_WORDS (2026-12-14): the same, for word definitions; SEARCH_WORKS, for films and albums; SEARCH_MEDS, for medicine labels.
-FP_EXEMPT = ("SEARCH_READSET", "SEARCH_READSET_DEMOTE", "SEARCH_IDENT", "SEARCH_PROVCHECK", "SEARCH_SCRIPTURE", "SEARCH_WORDS", "SEARCH_WORKS", "SEARCH_MEDS")
+FP_EXEMPT = ("SEARCH_READSET", "SEARCH_READSET_DEMOTE", "SEARCH_IDENT", "SEARCH_PROVCHECK", "SEARCH_SCRIPTURE", "SEARCH_WORDS", "SEARCH_WORKS", "SEARCH_MEDS",
+             # a translation answer is never stored, so where it comes from is not part of a stored result: the
+             # service's address on public, the model's and the server's paths on a home install (they differ on every computer)
+             "SEARCH_TRANSLATE_URL", "SEARCH_TRANSLATE_MODEL", "SEARCH_TRANSLATE_BIN", "SEARCH_TRANSLATE_TABLE", "SEARCH_TRANSLATE_TIMEOUT_S",
+             "SEARCH_TRANSLATE_START_WAIT_S", "SEARCH_TRANSLATE_IDLE_S", "SEARCH_TRANSLATE_START_S")
 
 
 def exempt_flags_from_fingerprint() -> None:

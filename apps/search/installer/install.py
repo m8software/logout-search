@@ -1386,7 +1386,9 @@ ADDONS = {
              "what": "what a medicine's U.S. label says, quoted from openFDA: \"ibuprofen side effects\" (SEARCH_MEDS)"},
     # read by the engine's translation server (serve/api/translate_local.py), which the program download carries
     "translate": {"file": "Hy-MT2-1.8B-Q4_K_M.gguf", "env": "SEARCH_TRANSLATE_MODEL",
-                  "what": "translations in the answer box, on this computer: \"hello in spanish\", 36 languages, about 1.1 GB (SEARCH_TRANSLATE_MODEL)"},
+                  "what": "translations in the answer box, on this computer: \"hello in spanish\", 34 languages, about 1.1 GB (SEARCH_TRANSLATE_MODEL)"},
+    "phrases": {"file": "translate-table.sqlite", "env": "SEARCH_TRANSLATE_TABLE",
+                "what": "ready translations of 6,400 common words and phrases into 33 languages, answered at once and without the translation model: \"the check please in spanish\" (SEARCH_TRANSLATE_TABLE)"},
     # read by the peer (native_host.near_map), not by the search engine: the page asks this computer for the map, never the public site
     "nearmap": {"file": "nearmap.sqlite", "env": "LOGOUT_NEARMAP",
                 "what": "the small map in the Nearby box, drawn on this computer: US streets, about 3 GB (LOGOUT_NEARMAP)"},

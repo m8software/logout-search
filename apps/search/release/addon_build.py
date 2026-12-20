@@ -103,11 +103,21 @@ DEFAULTS = {
     "translate": {
         "title": "Translation model (Hy-MT2-1.8B-Q4_K_M.gguf)",
         "description": "Tencent's Hy-MT2 1.8B translation model, 4-bit (Q4_K_M), for translations in the answer box: \"hello in spanish\", "
-                       "\"translate gracias\", 36 languages. Run on this computer by llama.cpp's server, which the program carries. "
+                       "\"translate gracias\", 34 languages. Run on this computer by llama.cpp's server, which the program carries. "
                        "The file is Tencent's, unmodified (huggingface.co/tencent/Hy-MT2-1.8B-GGUF).",
         "licence": ("Apache-2.0", "https://www.apache.org/licenses/LICENSE-2.0"),
         "notice": ("Hy-MT2-1.8B-GGUF by Tencent, from https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF, the file Hy-MT2-1.8B-Q4_K_M.gguf, "
                    "unmodified. Its licence follows in full.\n\n" + _licence("LICENSE-Hy-MT2-1.8B-GGUF.txt")),
+    },
+    "phrases": {
+        "title": "Ready translations (translate-table.sqlite)",
+        "description": "6,400 common English words and phrases translated ahead of time into 33 languages, for translations in the answer box "
+                       "without running a model: \"thank you in japanese\", \"the check please in spanish\". A word with two meanings lists both. "
+                       "Built by tools/build_translate_table.py.",
+        "licence": ("Apache-2.0", "https://www.apache.org/licenses/LICENSE-2.0"),
+        "notice": ("The English list was written by Logout. The translations are machine translations made with Tencent's Hy-MT2-30B-A3B model "
+                   "(https://huggingface.co/tencent/Hy-MT2-30B-A3B-FP8, Apache-2.0), selected and checked by Logout "
+                   "(tools/build_translate_table.py); they are provided as is, without warranty."),
     },
     "works": {
         "title": "Films and albums by person (works.sqlite)",

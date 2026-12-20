@@ -1,0 +1,1541 @@
+g00001	put	the verb, to place something somewhere	verb
+g00002	prefer	the verb, to like one thing better	verb
+g00003	paint	the verb, to apply color to a surface	verb
+g00004	wake	the verb, to stop sleeping	verb
+g00005	bake	the verb, to cook in an oven	verb
+g00006	chop	the verb, to cut into small pieces	verb
+g00007	enter	the verb, to go into a place	verb
+g00008	pick	the verb, to select or gather	verb
+g00009	thank	the verb, to say thanks to someone	verb
+g00010	apologize	the verb, to say you are sorry	verb
+g00011	accept	the verb, to take what is offered	verb
+g00012	refuse	the verb, to say no to	verb
+g00013	forbid	the verb, to order someone not to do	verb
+g00014	wipe	the verb, to rub clean	verb
+g00015	sweep	the verb, to clean with a broom	verb
+g00016	tidy	the verb, to make neat	verb
+g00017	undress	the verb, to take clothes off	verb
+g00018	fold	the verb, to bend cloth over itself	verb
+g00019	iron	the verb, to press clothes smooth	verb
+g00020	sew	the verb, to join cloth with needle and thread	verb
+g00021	scream	the verb, to cry out loudly in fear	verb
+g00022	shake	the verb, to move quickly back and forth	verb
+g00023	kick	the verb, to hit with the foot	verb
+g00024	hit	the verb, to strike something	verb
+g00025	beat	the verb, to win against or hit repeatedly	verb
+g00026	grow up	the verb, to become an adult	verb
+g00027	cough	the verb, to expel air from the throat	verb
+g00028	sneeze	the verb, to expel air suddenly through the nose	verb
+g00029	breathe	the verb, to take air in and out	verb
+g00030	cure	the verb, to make an illness go away	verb
+g00031	bleed	the verb, to lose blood	verb
+g00032	swell	the verb, to become larger from fluid	verb
+g00033	itch	the verb, to feel the need to scratch	verb
+g00034	scratch	the verb, to rub with fingernails	verb
+g00035	bite	the verb, to cut with the teeth	verb
+g00036	chew	the verb, to crush food with teeth	verb
+g00037	swallow	the verb, to pass food down the throat	verb
+g00038	spit	the verb, to force saliva from the mouth	verb
+g00039	vomit	the verb, to bring up food from the stomach	verb
+g00040	yawn	the verb, to open the mouth wide when tired	verb
+g00041	sweat	the verb, to produce moisture from skin	verb
+g00042	shiver	the verb, to tremble from cold	verb
+g00043	subtract	the verb, to take one number from another	verb
+g00044	multiply	the verb, to increase by times	verb
+g00045	divide	the verb, to split into parts	verb
+g00046	calculate	the verb, to work out with numbers	verb
+g00047	compare	the verb, to look at similarities	verb
+g00048	prove	the verb, to show to be true	verb
+g00049	describe	the verb, to say what something is like	verb
+g00050	discuss	the verb, to talk about together	verb
+g00051	argue	the verb, to disagree with angry words	verb
+g00052	complain	the verb, to say you are unhappy	verb
+g00053	advise	the verb, to give recommendations	verb
+g00054	warn	the verb, to tell of danger	verb
+g00055	request	the verb, to ask politely	verb
+g00056	offer	the verb, to hold out for acceptance	verb
+g00057	hire	the verb, to pay someone to work	verb
+g00058	own	the verb, to possess	verb
+g00059	owe	the verb, to have to pay someone	verb
+g00060	cheat	the verb, to act dishonestly	verb
+g00061	doubt	the verb, to feel unsure	verb
+g00062	care	the verb, to feel concern	verb
+g00063	matter	the verb, to be important	verb
+g00064	happen	the verb, to take place	verb
+g00065	appear	the verb, to come into view	verb
+g00066	disappear	the verb, to go out of sight	verb
+g00067	become	the verb, to start to be	verb
+g00068	seem	the verb, to give the impression of being	verb
+g00069	remain	the verb, to stay behind	verb
+g00070	exist	the verb, to be real	verb
+g00071	belong	the verb, to be the property of	verb
+g00072	contain	the verb, to have inside	verb
+g00073	include	the verb, to have as a part	verb
+g00074	cover	the verb, to put something over	verb
+g00075	pack	the verb, to put things in a bag	verb
+g00076	unpack	the verb, to take things out of a bag	verb
+g00077	load	the verb, to put things on	verb
+g00078	unload	the verb, to take things off	verb
+g00079	unlock	the verb, to open with a key	verb
+g00080	knock	the verb, to hit a door to be heard	verb
+g00081	press	the verb, to push down on	verb
+g00082	switch	the verb, to change or flip a control	verb
+g00083	plug	the verb, to connect to electricity	verb
+g00084	charge	the verb, to fill a battery with power	verb
+g00085	print	the verb, to put on paper with a printer	verb
+g00086	click	the verb, to press a mouse button	verb
+g00087	copy	the verb, to make a duplicate	verb
+g00088	log out	the verb, to leave an account	verb
+g00089	sign	the verb, to write your name	verb
+g00090	register	the verb, to put your name on a list	verb
+g00091	apply	the verb, to ask formally for a job	verb
+g00092	reserve	the verb, to keep for later use	verb
+g00093	confirm	the verb, to say that something is certain	verb
+g00094	delay	the verb, to make late	verb
+g00095	hurry	the verb, to move quickly	verb
+g00096	rush	the verb, to go very fast	verb
+g00097	enjoy yourself		verb
+g00098	celebrate	the verb, to mark a special day	verb
+g00099	congratulate	the verb, to say well done	verb
+g00100	shock	the verb, to give a sudden fright	verb
+g00101	bore	the verb, to make someone tired of	verb
+g00102	annoy	the verb, to make slightly angry	verb
+g00103	satisfy	the verb, to give what is wanted	verb
+g00104	disappoint	the verb, to fail to meet hopes	verb
+g00105	embarrass	the verb, to make shy or ashamed	verb
+g00106	amuse	the verb, to make someone laugh	verb
+g00107	excite	the verb, to make someone thrilled	verb
+g00108	frighten	the verb, to make afraid	verb
+g00109	plant	the verb, to put a seed in the ground	verb
+g00110	dig	the verb, to make a hole in the ground	verb
+g00111	harvest	the verb, to gather crops	verb
+g00112	farm	the verb, to grow crops	verb
+g00113	hunt	the verb, to chase animals	verb
+g00114	feed	the verb, to give food to	verb
+g00115	graze	the verb, to eat grass	verb
+g00116	bloom	the verb, to produce flowers	verb
+g00117	wither	the verb, to dry up and die	verb
+g00118	freeze	the verb, to turn into ice	verb
+g00119	melt	the verb, to turn from solid to liquid	verb
+g00120	flow	the verb, to move as a stream	verb
+g00121	float	the verb, to stay on top of water	verb
+g00122	sink	the verb, to go down under water	verb
+g00123	drown	the verb, to die underwater	verb
+g00124	blow	the verb, to move air	verb
+g00125	pray	the verb, to speak to God	verb
+g00126	worship	the verb, to show reverence to God	verb
+g00127	bless	the verb, to ask God's favor	verb
+g00128	sin	the verb, to break a religious rule	verb
+g00129	vote	the verb, to choose in an election	verb
+g00130	elect	the verb, to choose by voting	verb
+g00131	obey	the verb, to do what you are told	verb
+g00132	punish	the verb, to make suffer for wrongdoing	verb
+g00133	arrest	the verb, to take into police custody	verb
+g00134	escape	the verb, to get free	verb
+g00135	rescue	the verb, to save from danger	verb
+g00136	attack	the verb, to use force against	verb
+g00137	defend	the verb, to guard from attack	verb
+g00138	score	the verb, to get a point	verb
+g00139	cheer	the verb, to shout in support	verb
+g00140	clap	the verb, to hit hands together	verb
+g00141	whistle	the verb, to make a high sound with the lips	verb
+g00142	sail	the verb, to travel by boat	verb
+g00143	row	the verb, to move a boat with oars	verb
+g00144	board	the verb, to get on a plane or ship	verb
+g00145	land	the verb, to come down on the ground	verb
+g00146	take off	the verb, to leave the ground	verb
+g00147	cross	the verb, to go to the other side	verb
+g00148	overtake	the verb, to go past a vehicle	verb
+g00149	spring	the season after winter	time
+g00150	spring	a coil of metal	noun
+g00151	spring	a natural source of water	noun
+g00152	fall	the American word for autumn	noun
+g00153	fall	the act of dropping down	noun
+g00154	season	a time of the year	time
+g00155	season	the verb, to add salt and spices	time
+g00156	hundred		number
+g00157	thousand		number
+g00158	million		number
+g00159	billion		number
+g00160	couple	two people in a relationship	number
+g00161	quarter	one of four equal parts	number
+g00162	quarter	a coin worth 25 cents	number
+g00163	sale	a time when goods cost less	noun
+g00164	art	painting and drawing	noun
+g00165	parent		noun
+g00166	relative	a member of your family	noun
+g00167	girl		noun
+g00168	man		noun
+g00169	woman		noun
+g00170	adult		noun
+g00171	teenager		noun
+g00172	orphan		noun
+g00173	widow		noun
+g00174	widower		noun
+g00175	bride		noun
+g00176	groom		noun
+g00177	client		noun
+g00178	enemy		noun
+g00179	hero		noun
+g00180	king		noun
+g00181	queen		noun
+g00182	prince		noun
+g00183	princess		noun
+g00184	eyes		noun
+g00185	nostril		noun
+g00186	lips		noun
+g00187	teeth		noun
+g00188	gum	the flesh around the teeth	noun
+g00189	gum	chewing gum	noun
+g00190	palm	the inside of the hand	noun
+g00191	palm	a tree	noun
+g00192	chest	the upper front of the body	noun
+g00193	chest	a big box	noun
+g00194	breast		noun
+g00195	calf	the back of the lower leg	noun
+g00196	calf	a young cow	noun
+g00197	feet		noun
+g00198	sole	the bottom of the foot	noun
+g00199	sole	a type of fish	noun
+g00200	nerve		noun
+g00201	joint	where two bones meet	noun
+g00202	body		noun
+g00203	mustache		noun
+g00204	freckle		noun
+g00205	wrinkle		noun
+g00206	scar		noun
+g00207	tattoo		noun
+g00208	fingerprint		noun
+g00209	eggs		noun
+g00210	pepper	the spice	noun
+g00211	pepper	the vegetable	noun
+g00212	oil		noun
+g00213	jam	the sweet fruit spread	noun
+g00214	jam	a traffic jam	noun
+g00215	burger		noun
+g00216	prawn		noun
+g00217	oyster		noun
+g00218	mussel		noun
+g00219	squid		noun
+g00220	salmon		noun
+g00221	cod		noun
+g00222	sardine		noun
+g00223	grapes		noun
+g00224	peach		noun
+g00225	nut	the hard-shelled seed that is eaten	noun
+g00226	hazelnut		noun
+g00227	pistachio		noun
+g00228	pea		noun
+g00229	lentil		noun
+g00230	chickpea		noun
+g00231	parsley		noun
+g00232	basil		noun
+g00233	mint		noun
+g00234	whiskey		noun
+g00235	cola		noun
+g00236	ice		noun
+g00237	pastry		noun
+g00238	muffin		noun
+g00239	cracker		noun
+g00240	jelly		noun
+g00241	pudding		noun
+g00242	dessert		noun
+g00243	snack		noun
+g00244	dinner		noun
+g00245	meal		noun
+g00246	feast		noun
+g00247	bill	the restaurant check	noun
+g00248	bill	a bird's beak	noun
+g00249	tip	extra money for service	noun
+g00250	tip	a useful hint	noun
+g00251	ingredient		noun
+g00252	portion		noun
+g00253	bite	a mouthful of food	noun
+g00254	crumb		noun
+g00255	glass	the drinking vessel	noun
+g00256	glass	the material	noun
+g00257	stove		noun
+g00258	fridge		noun
+g00259	sink	the basin in a kitchen	noun
+g00260	toaster		noun
+g00261	straw	a tube for drinking	noun
+g00262	corkscrew		noun
+g00263	bottle opener		noun
+g00264	can opener		noun
+g00265	flat	an apartment	noun
+g00266	flat	the adjective, level without bumps	noun
+g00267	toilet		noun
+g00268	hall		noun
+g00269	cellar		noun
+g00270	yard	a garden or enclosed area	noun
+g00271	yard	a unit of length	noun
+g00272	terrace		noun
+g00273	staircase		noun
+g00274	step		noun
+g00275	mailbox		noun
+g00276	stone		noun
+g00277	concrete		noun
+g00278	paint	the colored liquid	noun
+g00279	wallpaper		noun
+g00280	hook		noun
+g00281	table	the furniture	noun
+g00282	table	a chart of figures	noun
+g00283	bench		noun
+g00284	sheet	a bed sheet	noun
+g00285	sheet	a sheet of paper	noun
+g00286	mirror		noun
+g00287	bookcase		noun
+g00288	cushion		noun
+g00289	radiator		noun
+g00290	fan	the device for cooling air	noun
+g00291	fan	a supporter	noun
+g00292	heater		noun
+g00293	air conditioner		noun
+g00294	plug	the noun, the electric plug for a socket	noun
+g00295	plug	the noun, a stopper for a sink	noun
+g00296	socket		noun
+g00297	switch	the control for a light	noun
+g00298	cable		noun
+g00299	remote control		noun
+g00300	broom		noun
+g00301	mop		noun
+g00302	sponge		noun
+g00303	toothbrush		noun
+g00304	comb		noun
+g00305	brush	for hair or teeth	noun
+g00306	razor		noun
+g00307	deodorant		noun
+g00308	perfume		noun
+g00309	lotion		noun
+g00310	tissue		noun
+g00311	bath		noun
+g00312	tap		noun
+g00313	faucet		noun
+g00314	trash		noun
+g00315	garbage		noun
+g00316	bin		noun
+g00317	detergent		noun
+g00318	jumper		noun
+g00319	underpants		noun
+g00320	sock		noun
+g00321	robe		noun
+g00322	glove		noun
+g00323	mitten		noun
+g00324	cap	a flat hat	noun
+g00325	cap	a lid on a bottle	noun
+g00326	shoe		noun
+g00327	sandal		noun
+g00328	boot	the English word for footwear	noun
+g00329	handbag		noun
+g00330	wallet		noun
+g00331	luggage		noun
+g00332	necklace		noun
+g00333	earring		noun
+g00334	earrings		noun
+g00335	glasses	spectacles	noun
+g00336	contact lenses		noun
+g00337	costume		noun
+g00338	fashion		noun
+g00339	fabric		noun
+g00340	cotton		noun
+g00341	wool		noun
+g00342	silk		noun
+g00343	leather		noun
+g00344	nylon		noun
+g00345	guinea pig		noun
+g00346	bear	the animal	noun
+g00347	bear	the verb, to endure	noun
+g00348	rhino		noun
+g00349	ape		noun
+g00350	mole	the small digging animal	noun
+g00351	tortoise		noun
+g00352	alligator		noun
+g00353	dinosaur		noun
+g00354	hawk		noun
+g00355	chick		noun
+g00356	beetle		noun
+g00357	slug		noun
+g00358	grasshopper		noun
+g00359	insect		noun
+g00360	bug		noun
+g00361	wildlife		noun
+g00362	animal		noun
+g00363	farm	the noun, land where crops and animals are raised	noun
+g00364	nest		noun
+g00365	wing		noun
+g00366	feather		noun
+g00367	tail		noun
+g00368	paw		noun
+g00369	claw		noun
+g00370	horn		noun
+g00371	fur		noun
+g00372	beak		noun
+g00373	shell		noun
+g00374	web		noun
+g00375	rose	the flower	noun
+g00376	rose	the past of to rise	noun
+g00377	tulip		noun
+g00378	daisy		noun
+g00379	sunflower		noun
+g00380	lily		noun
+g00381	orchid		noun
+g00382	leaves	the green parts of a tree	noun
+g00383	leaves	the verb form of to leave	noun
+g00384	trunk	the tree trunk	noun
+g00385	trunk	an elephant's trunk	noun
+g00386	trunk	the boot of a car	noun
+g00387	bark	the outer layer of a tree	noun
+g00388	bark	the sound a dog makes	noun
+g00389	weed		noun
+g00390	moss		noun
+g00391	fern		noun
+g00392	cactus		noun
+g00393	pine		noun
+g00394	oak		noun
+g00395	wood	a small forest	noun
+g00396	wood	the material	noun
+g00397	plant	a living green thing	noun
+g00398	bamboo		noun
+g00399	vine		noun
+g00400	crop		noun
+g00401	wheat		noun
+g00402	barley		noun
+g00403	hay	the English word for dried grass	noun
+g00404	straw	dried stalks of grain	noun
+g00405	fertilizer		noun
+g00406	star	the bright object in the night sky	noun
+g00407	star	a famous performer	noun
+g00408	breeze		noun
+g00409	drizzle		noun
+g00410	avalanche		noun
+g00411	sunshine		noun
+g00412	shadow		noun
+g00413	shade		noun
+g00414	dew		noun
+g00415	rock	the stone	noun
+g00416	rock	the music style	noun
+g00417	wave	the sea wave	noun
+g00418	port		noun
+g00419	canal		noun
+g00420	bridge	a structure over a river	noun
+g00421	bridge	the card game	noun
+g00422	coral		noun
+g00423	reef		noun
+g00424	tide		noun
+g00425	current	the flow of water or electricity	noun
+g00426	current	the adjective, happening now	noun
+g00427	horizon		noun
+g00428	scenery		noun
+g00429	landscape		noun
+g00430	view		noun
+g00431	universe		noun
+g00432	space		noun
+g00433	continent		noun
+g00434	country		noun
+g00435	capital	the main city of a country	noun
+g00436	capital	a capital letter	noun
+g00437	compass		noun
+g00438	lane		noun
+g00439	path		noun
+g00440	crossing		noun
+g00441	junction		noun
+g00442	block		noun
+g00443	square	the open space in a town	noun
+g00444	square	the shape	noun
+g00445	bank	where money is kept	noun
+g00446	bank	the side of a river	noun
+g00447	temple	a place of worship	noun
+g00448	temple	the side of the forehead	noun
+g00449	synagogue		noun
+g00450	pool	a place for swimming	noun
+g00451	pool	the game played on a table with balls	noun
+g00452	bar	a place serving drinks	noun
+g00453	bar	a metal rod	noun
+g00454	motel		noun
+g00455	station		noun
+g00456	office		noun
+g00457	factory		noun
+g00458	tower		noun
+g00459	skyscraper		noun
+g00460	building		noun
+g00461	shed		noun
+g00462	barn		noun
+g00463	warehouse		noun
+g00464	prison		noun
+g00465	jail		noun
+g00466	court	a place of law	noun
+g00467	court	a sports court	noun
+g00468	embassy		noun
+g00469	town hall		noun
+g00470	checkout		noun
+g00471	counter		noun
+g00472	aisle		noun
+g00473	queue		noun
+g00474	line	a queue	noun
+g00475	line	a drawn line	noun
+g00476	crowd		noun
+g00477	cab		noun
+g00478	lorry		noun
+g00479	plane	an aircraft	noun
+g00480	plane	a flat surface	noun
+g00481	wheel		noun
+g00482	tire	the rubber tire on a wheel	noun
+g00483	engine		noun
+g00484	brake		noun
+g00485	steering wheel		noun
+g00486	license plate		noun
+g00487	parking		noun
+g00488	garage	where cars are repaired	noun
+g00489	ticket		noun
+g00490	baggage		noun
+g00491	delay	the noun, a time when something is late	noun
+g00492	track	railway line	noun
+g00493	trip		noun
+g00494	journey		noun
+g00495	guide	a person who shows tourists around	noun
+g00496	captain		noun
+g00497	sailor		noun
+g00498	crew		noun
+g00499	lost property		noun
+g00500	seat		noun
+g00501	one-way ticket		noun
+g00502	booking		noun
+g00503	itinerary		noun
+g00504	destination		noun
+g00505	picture		noun
+g00506	cash		noun
+g00507	coin		noun
+g00508	note	a banknote	noun
+g00509	note	a short written message	noun
+g00510	fee		noun
+g00511	refund		noun
+g00512	invoice		noun
+g00513	debit card		noun
+g00514	loan		noun
+g00515	debt		noun
+g00516	salary		noun
+g00517	budget		noun
+g00518	profit		noun
+g00519	dollar		noun
+g00520	euro		noun
+g00521	pound	the British currency	noun
+g00522	pound	a unit of weight	noun
+g00523	cent		noun
+g00524	penny		noun
+g00525	bargain		noun
+g00526	deal		noun
+g00527	offer	a special price	noun
+g00528	sale	the English word for goods sold at reduced prices	noun
+g00529	shopping		noun
+g00530	basket		noun
+g00531	cart		noun
+g00532	bag	a shopping bag	noun
+g00533	profession		noun
+g00534	occupation		noun
+g00535	employer		noun
+g00536	director		noun
+g00537	assistant		noun
+g00538	pupil	a school student	noun
+g00539	pupil	the dark center of the eye	noun
+g00540	policeman		noun
+g00541	programmer		noun
+g00542	poet		noun
+g00543	designer		noun
+g00544	miner		noun
+g00545	builder		noun
+g00546	carpenter		noun
+g00547	electrician		noun
+g00548	mechanic		noun
+g00549	cleaner		noun
+g00550	tailor		noun
+g00551	shopkeeper		noun
+g00552	guard		noun
+g00553	priest		noun
+g00554	monk		noun
+g00555	nun		noun
+g00556	politician		noun
+g00557	president		noun
+g00558	minister		noun
+g00559	mayor		noun
+g00560	ambassador		noun
+g00561	spy		noun
+g00562	thief		noun
+g00563	criminal		noun
+g00564	prisoner		noun
+g00565	victim		noun
+g00566	witness		noun
+g00567	detective		noun
+g00568	volunteer		noun
+g00569	intern		noun
+g00570	apprentice		noun
+g00571	unemployed		noun
+g00572	resume		noun
+g00573	contract		noun
+g00574	project	a planned piece of work	noun
+g00575	task		noun
+g00576	company		noun
+g00577	industry		noun
+g00578	brand		noun
+g00579	product		noun
+g00580	service		noun
+g00581	customer service		noun
+g00582	department		noun
+g00583	training		noun
+g00584	skill		noun
+g00585	experience		noun
+g00586	class	a group of students or a lesson	noun
+g00587	class	a social rank	noun
+g00588	mark	a grade at school	noun
+g00589	mark	a stain or spot	noun
+g00590	degree	a unit of temperature	noun
+g00591	degree	a university qualification	noun
+g00592	course		noun
+g00593	subject		noun
+g00594	pen	the writing tool	noun
+g00595	pen	a small enclosure for animals	noun
+g00596	scissors		noun
+g00597	glue		noun
+g00598	tape		noun
+g00599	stapler		noun
+g00600	page		noun
+g00601	envelope		noun
+g00602	stamp	the postage stamp	noun
+g00603	stamp	the verb, to bring a foot down hard	noun
+g00604	letter	a written message	noun
+g00605	letter	a character of the alphabet	noun
+g00606	alphabet		noun
+g00607	sentence	a group of words	noun
+g00608	paragraph		noun
+g00609	story	a tale	noun
+g00610	story	a floor of a building	noun
+g00611	novel	a long written story	noun
+g00612	novel	the adjective, new and original	noun
+g00613	poem		noun
+g00614	grammar		noun
+g00615	vocabulary		noun
+g00616	exercise		noun
+g00617	lecture		noun
+g00618	nursery		noun
+g00619	major	the main subject at university	noun
+g00620	mathematics		noun
+g00621	science		noun
+g00622	physics		noun
+g00623	biology		noun
+g00624	art	the English word for painting and drawing	noun
+g00625	sport		noun
+g00626	gym	physical education	noun
+g00627	philosophy		noun
+g00628	economics		noun
+g00629	psychology		noun
+g00630	computer science		noun
+g00631	engineering		noun
+g00632	eighth		number
+g00633	fraction		number
+g00634	total		number
+g00635	sum		number
+g00636	average		number
+g00637	plus		number
+g00638	telephone		noun
+g00639	mobile phone		noun
+g00640	cell phone		noun
+g00641	smartphone		noun
+g00642	computer		noun
+g00643	screen		noun
+g00644	monitor		noun
+g00645	keyboard		noun
+g00646	scanner		noun
+g00647	speaker	a device that plays sound	noun
+g00648	speaker	a person who speaks	noun
+g00649	microphone		noun
+g00650	television		noun
+g00651	TV		noun
+g00652	radio		noun
+g00653	internet		noun
+g00654	website		noun
+g00655	link		noun
+g00656	text	a text message	noun
+g00657	software		noun
+g00658	folder		noun
+g00659	password		noun
+g00660	network		noun
+g00661	signal		noun
+g00662	charger		noun
+g00663	disk		noun
+g00664	USB		noun
+g00665	database		noun
+g00666	server		noun
+g00667	click	the noun, a short sharp sound or mouse press	noun
+g00668	icon		noun
+g00669	tab		noun
+g00670	browser		noun
+g00671	search engine		noun
+g00672	video		noun
+g00673	image		noun
+g00674	console		noun
+g00675	robot		noun
+g00676	machine		noun
+g00677	device		noun
+g00678	tool		noun
+g00679	saw	the tool for cutting wood	noun
+g00680	saw	the past of to see	noun
+g00681	rope		noun
+g00682	chain		noun
+g00683	wire		noun
+g00684	pipe		noun
+g00685	tank	a container for liquid	noun
+g00686	tank	the armored military vehicle	noun
+g00687	motor		noun
+g00688	gear		noun
+g00689	lever		noun
+g00690	magnet		noun
+g00691	lens		noun
+g00692	telescope		noun
+g00693	microscope		noun
+g00694	scale	a weighing device	noun
+g00695	alarm		noun
+g00696	timer		noun
+g00697	diary		noun
+g00698	agenda		noun
+g00699	nightmare		noun
+g00700	imagination		noun
+g00701	opinion		noun
+g00702	belief		noun
+g00703	intelligence		noun
+g00704	talent		noun
+g00705	ability		noun
+g00706	habit		noun
+g00707	custom		noun
+g00708	tradition		noun
+g00709	religion		noun
+g00710	god		noun
+g00711	ghost		noun
+g00712	angel	the English word for a heavenly being	noun
+g00713	devil		noun
+g00714	heaven		noun
+g00715	hell		noun
+g00716	prayer		noun
+g00717	fortune		noun
+g00718	miracle		noun
+g00719	magic		noun
+g00720	witch		noun
+g00721	wizard		noun
+g00722	fairy		noun
+g00723	dragon		noun
+g00724	monster		noun
+g00725	giant		noun
+g00726	legend		noun
+g00727	myth		noun
+g00728	love	the feeling	noun
+g00729	love	a person you love	noun
+g00730	sorrow		noun
+g00731	shock	the noun, a sudden upsetting surprise or electric shock	noun
+g00732	envy		noun
+g00733	kindness		noun
+g00734	honesty		noun
+g00735	joke		noun
+g00736	humor		noun
+g00737	tear		noun
+g00738	relationship		noun
+g00739	date	a romantic meeting	noun
+g00740	date	a calendar day	noun
+g00741	crush		noun
+g00742	affair		noun
+g00743	youth		noun
+g00744	childhood		noun
+g00745	adulthood		noun
+g00746	generation		noun
+g00747	present	now	noun
+g00748	present	a gift	noun
+g00749	disease		noun
+g00750	sickness		noun
+g00751	fever		noun
+g00752	flu		noun
+g00753	cough	the noun, the sudden noise from the throat when ill	noun
+g00754	headache		noun
+g00755	toothache		noun
+g00756	stomachache		noun
+g00757	backache		noun
+g00758	sore throat		noun
+g00759	rash		noun
+g00760	infection		noun
+g00761	bacteria		noun
+g00762	cancer		noun
+g00763	diabetes		noun
+g00764	asthma		noun
+g00765	injury		noun
+g00766	wound	an injury to the body	noun
+g00767	bruise		noun
+g00768	sprain		noun
+g00769	fracture		noun
+g00770	broken bone		noun
+g00771	bleeding		noun
+g00772	swelling		noun
+g00773	ache		noun
+g00774	sting		noun
+g00775	bite	an animal bite	noun
+g00776	sunburn		noun
+g00777	blister		noun
+g00778	lump		noun
+g00779	drug	a medicine	noun
+g00780	emergency		noun
+g00781	surgery		noun
+g00782	operation		noun
+g00783	symptom		noun
+g00784	diagnosis		noun
+g00785	treatment		noun
+g00786	cure	the noun, a remedy that ends a disease	noun
+g00787	recovery		noun
+g00788	pregnancy		noun
+g00789	diet		noun
+g00790	stress		noun
+g00791	fitness		noun
+g00792	weight	how heavy something is	noun
+g00793	blood pressure		noun
+g00794	pulse		noun
+g00795	dose		noun
+g00796	side effect		noun
+g00797	check-up		noun
+g00798	x-ray		noun
+g00799	test result		noun
+g00800	ward		noun
+g00801	soccer		noun
+g00802	golf		noun
+g00803	rugby		noun
+g00804	hockey		noun
+g00805	wrestling		noun
+g00806	cycling		noun
+g00807	skating		noun
+g00808	sailing		noun
+g00809	hiking		noun
+g00810	gymnastics		noun
+g00811	athletics		noun
+g00812	marathon		noun
+g00813	race	a competition of speed	noun
+g00814	race	a group of people	noun
+g00815	match	a sports contest	noun
+g00816	match	a small stick for lighting fire	noun
+g00817	coach	a sports trainer	noun
+g00818	coach	a long-distance bus	noun
+g00819	referee		noun
+g00820	goal	the score in sport	noun
+g00821	goal	an aim	noun
+g00822	point	a dot or a score in a game	noun
+g00823	point	the verb, to show something with a finger	noun
+g00824	score	the noun, the number of points in a game	noun
+g00825	defeat		noun
+g00826	champion		noun
+g00827	medal		noun
+g00828	trophy		noun
+g00829	prize		noun
+g00830	ball	the round object used in games	noun
+g00831	ball	a formal dance party	noun
+g00832	net	in sport	noun
+g00833	racket	the sports racket	noun
+g00834	racket	a loud noise	noun
+g00835	stick	a thin piece of wood	noun
+g00836	pitch	a sports field	noun
+g00837	pitch	the highness of a sound	noun
+g00838	competition		noun
+g00839	tournament		noun
+g00840	league		noun
+g00841	warm-up		noun
+g00842	punch		noun
+g00843	kick	the noun, a strike with the foot	noun
+g00844	shot		noun
+g00845	tune		noun
+g00846	melody		noun
+g00847	rhythm		noun
+g00848	beat	the rhythm of music	noun
+g00849	lyrics		noun
+g00850	album		noun
+g00851	band		noun
+g00852	orchestra		noun
+g00853	choir		noun
+g00854	festival		noun
+g00855	instrument		noun
+g00856	guitar		noun
+g00857	drum		noun
+g00858	drums		noun
+g00859	flute		noun
+g00860	trumpet		noun
+g00861	saxophone		noun
+g00862	harp		noun
+g00863	organ	the musical instrument	noun
+g00864	accordion		noun
+g00865	note	a musical note	noun
+g00866	chord		noun
+g00867	jazz		noun
+g00868	blues		noun
+g00869	pop		noun
+g00870	classical		noun
+g00871	folk		noun
+g00872	rap		noun
+g00873	opera		noun
+g00874	film		noun
+g00875	movie		noun
+g00876	scene		noun
+g00877	plot		noun
+g00878	character	a person in a story	noun
+g00879	character	a written symbol	noun
+g00880	ending		noun
+g00881	comedy		noun
+g00882	drama		noun
+g00883	horror		noun
+g00884	thriller		noun
+g00885	romance		noun
+g00886	documentary		noun
+g00887	series		noun
+g00888	episode		noun
+g00889	channel		noun
+g00890	program	a television program	noun
+g00891	magazine		noun
+g00892	chapter		noun
+g00893	title		noun
+g00894	publisher		noun
+g00895	poster		noun
+g00896	sculpture		noun
+g00897	photograph		noun
+g00898	exhibition		noun
+g00899	theater	live drama	noun
+g00900	stage	the platform in a theater	noun
+g00901	stage	a step in a process	noun
+g00902	audience		noun
+g00903	applause		noun
+g00904	mask		noun
+g00905	puppet		noun
+g00906	doll		noun
+g00907	puzzle		noun
+g00908	cards	playing cards	noun
+g00909	dice		noun
+g00910	chess		noun
+g00911	checkers		noun
+g00912	lego		noun
+g00913	kite		noun
+g00914	balloon		noun
+g00915	slide	in a playground	noun
+g00916	anniversary		noun
+g00917	Easter		noun
+g00918	Halloween		noun
+g00919	Thanksgiving		noun
+g00920	Ramadan		noun
+g00921	Eid		noun
+g00922	Diwali		noun
+g00923	Hanukkah		noun
+g00924	carnival		noun
+g00925	parade		noun
+g00926	celebration		noun
+g00927	tent		noun
+g00928	sleeping bag		noun
+g00929	campfire		noun
+g00930	flashlight		noun
+g00931	torch		noun
+g00932	color		noun
+g00933	colour		noun
+g00934	navy		noun
+g00935	shape		noun
+g00936	circle		noun
+g00937	square	the shape with four equal sides	noun
+g00938	square	an open area in a town	noun
+g00939	triangle		noun
+g00940	rectangle		noun
+g00941	oval		noun
+g00942	dot		noun
+g00943	stripe		noun
+g00944	pattern		noun
+g00945	cross	the noun, the shape of a plus or a religious symbol	noun
+g00946	cross	the adjective, angry	noun
+g00947	arrow		noun
+g00948	cube		noun
+g00949	sphere		noun
+g00950	cone		noun
+g00951	front		noun
+g00952	left	the opposite of right	noun
+g00953	left	the past of to leave	noun
+g00954	right	the opposite of left	noun
+g00955	right	correct	noun
+g00956	surface		noun
+g00957	angle		noun
+g00958	length		noun
+g00959	width		noun
+g00960	volume		noun
+g00961	area		noun
+g00962	distance		noun
+g00963	meter		noun
+g00964	millimeter		noun
+g00965	kilometer		noun
+g00966	gram		noun
+g00967	ounce		noun
+g00968	liter		noun
+g00969	gallon		noun
+g00970	century		time
+g00971	millennium		time
+g00972	midday		time
+g00973	dawn		time
+g00974	dusk		time
+g00975	weekday		time
+g00976	period	a length of time	time
+g00977	period	the menstrual cycle	time
+g00978	era		time
+g00979	solution		noun
+g00980	cause		noun
+g00981	effect		noun
+g00982	result		noun
+g00983	purpose		noun
+g00984	method		noun
+g00985	system		noun
+g00986	case	a situation	noun
+g00987	case	a container	noun
+g00988	fact		noun
+g00989	sign	the noun, a notice or board with information	noun
+g00990	symbol		noun
+g00991	code		noun
+g00992	detail		noun
+g00993	topic		noun
+g00994	issue		noun
+g00995	matter	the noun, the physical substance or a subject	noun
+g00996	situation		noun
+g00997	condition		noun
+g00998	accident		noun
+g00999	crash		noun
+g01000	smoke		noun
+g01001	flame		noun
+g01002	spark		noun
+g01003	ash		noun
+g01004	coal		noun
+g01005	electricity		noun
+g01006	force		noun
+g01007	pressure		noun
+g01008	sound	noise that can be heard	noun
+g01009	sound	the adjective, healthy or sensible	noun
+g01010	voice		noun
+g01011	echo		noun
+g01012	sight		noun
+g01013	appearance		noun
+g01014	position		noun
+g01015	site		noun
+g01016	region		noun
+g01017	zone		noun
+g01018	bit		noun
+g01019	section		noun
+g01020	group		noun
+g01021	set	a group of matching things	noun
+g01022	set	the verb, to put something somewhere	noun
+g01023	list	a written series of items	noun
+g01024	collection		noun
+g01025	style		noun
+g01026	version		noun
+g01027	model		noun
+g01028	copy	the noun, a duplicate of a document	noun
+g01029	original		noun
+g01030	difference		noun
+g01031	improvement		noun
+g01032	error		noun
+g01033	fault		noun
+g01034	progress		noun
+g01035	effort		noun
+g01036	attempt		noun
+g01037	rank		noun
+g01038	limit		noun
+g01039	government		noun
+g01040	nation		noun
+g01041	state	a region of a country	noun
+g01042	state	the condition of something	noun
+g01043	election		noun
+g01044	vote	the noun, a choice in an election	noun
+g01045	police		noun
+g01046	army		noun
+g01047	military		noun
+g01048	weapon		noun
+g01049	gun		noun
+g01050	bomb		noun
+g01051	flag		noun
+g01052	immigrant		noun
+g01053	refugee		noun
+g01054	protest		noun
+g01055	strike	a work stoppage	noun
+g01056	theft		noun
+g01057	murder		noun
+g01058	fraud		noun
+g01059	court	a court of law	noun
+g01060	trial		noun
+g01061	jury		noun
+g01062	sentence	a court sentence	noun
+g01063	fine	the adjective, of good quality or well	noun
+g01064	fine	a penalty payment	noun
+g01065	punishment		noun
+g01066	democracy		noun
+g01067	rights		noun
+g01068	economy		noun
+g01069	trade		noun
+g01070	export		noun
+g01071	import		noun
+g01072	wealth		noun
+g01073	poverty		noun
+g01074	society		noun
+g01075	community		noun
+g01076	population		noun
+g01077	countryside		noun
+g01078	environment		noun
+g01079	pollution		noun
+g01080	recycling		noun
+g01081	climate change		noun
+g01082	iron	the metal	noun
+g01083	iron	the noun, the appliance for pressing clothes	noun
+g01084	steel		noun
+g01085	copper		noun
+g01086	cement		noun
+g01087	solar power		noun
+g01088	wind power		noun
+g01089	waste		noun
+g01090	rubbish		noun
+g01091	awful		adjective
+g01092	best		adjective
+g01093	worst		adjective
+g01094	better		adjective
+g01095	worse		adjective
+g01096	huge		adjective
+g01097	short	not tall	adjective
+g01098	short	not long	adjective
+g01099	narrow		adjective
+g01100	slim		adjective
+g01101	shallow		adjective
+g01102	blunt		adjective
+g01103	rough		adjective
+g01104	smooth		adjective
+g01105	hard	not soft	adjective
+g01106	hard	difficult	adjective
+g01107	stiff		adjective
+g01108	freezing		adjective
+g01109	boiling		adjective
+g01110	ancient		adjective
+g01111	stale		adjective
+g01112	ripe		adjective
+g01113	tasty		adjective
+g01114	bland		adjective
+g01115	sticky		adjective
+g01116	greasy		adjective
+g01117	crispy		adjective
+g01118	juicy		adjective
+g01119	fast	the English word meaning quick	adjective
+g01120	fast	the verb, to go without food	adjective
+g01121	rapid		adjective
+g01122	complicated		adjective
+g01123	necessary		adjective
+g01124	useful		adjective
+g01125	useless		adjective
+g01126	free	without cost	adjective
+g01127	free	at liberty	adjective
+g01128	ashamed		adjective
+g01129	cheerful		adjective
+g01130	surprised		adjective
+g01131	confused		adjective
+g01132	relaxed		adjective
+g01133	upset		adjective
+g01134	friendly		adjective
+g01135	fair	the adjective, just and equal	adjective
+g01136	fair	a funfair	adjective
+g01137	selfish		adjective
+g01138	mad	insane or angry	adjective
+g01139	wild		adjective
+g01140	careless		adjective
+g01141	dear	costly	adjective
+g01142	dear	loved	adjective
+g01143	attractive		adjective
+g01144	odd		adjective
+g01145	popular		adjective
+g01146	unknown		adjective
+g01147	certain		adjective
+g01148	clear		adjective
+g01149	obvious		adjective
+g01150	equal		adjective
+g01151	ruined		adjective
+g01152	damaged		adjective
+g01153	lost		adjective
+g01154	missing		adjective
+g01155	hidden		adjective
+g01156	visible		adjective
+g01157	noisy		adjective
+g01158	silent		adjective
+g01159	dim		adjective
+g01160	shiny		adjective
+g01161	colorful		adjective
+g01162	pale		adjective
+g01163	blonde		adjective
+g01164	bald	without hair, the English word	adjective
+g01165	curly		adjective
+g01166	wavy		adjective
+g01167	pregnant		adjective
+g01168	divorced		adjective
+g01169	naked		adjective
+g01170	barefoot		adjective
+g01171	living		adjective
+g01172	bare		adjective
+g01173	deaf		adjective
+g01174	dumb		adjective
+g01175	disabled		adjective
+g01176	vegetarian		adjective
+g01177	canned		adjective
+g01178	homemade		adjective
+g01179	international		adjective
+g01180	national		adjective
+g01181	personal		adjective
+g01182	official		adjective
+g01183	legal		adjective
+g01184	illegal		adjective
+g01185	entire		adjective
+g01186	previous		adjective
+g01187	final		adjective
+g01188	other		adjective
+g01189	another		adjective
+g01190	several		adjective
+g01191	any	the English word meaning one of several	adjective
+g01192	extra		adjective
+g01193	spare		adjective
+g01194	double		adjective
+g01195	triple		adjective
+g01196	daily		time
+g01197	weekly		time
+g01198	monthly		time
+g01199	yearly		time
+g01200	annual		time
+g01201	recent		adjective
+g01202	historic		adjective
+g01203	royal		adjective
+g01204	holy		adjective
+g01205	sacred		adjective
+g01206	religious		adjective
+g01207	Christian		adjective
+g01208	Muslim		adjective
+g01209	Jewish		adjective
+g01210	Hindu		adjective
+g01211	Buddhist		adjective
+g01212	American		adjective
+g01213	British		adjective
+g01214	English		adjective
+g01215	French		adjective
+g01216	German		adjective
+g01217	Spanish		adjective
+g01218	Italian		adjective
+g01219	Chinese		adjective
+g01220	Japanese		adjective
+g01221	Korean		adjective
+g01222	Indian		adjective
+g01223	Russian		adjective
+g01224	Arabic		adjective
+g01225	Portuguese		adjective
+g01226	Dutch		adjective
+g01227	Greek		adjective
+g01228	Turkish		adjective
+g01229	Polish		adjective
+g01230	Swedish		adjective
+g01231	Norwegian		adjective
+g01232	Danish		adjective
+g01233	Finnish		adjective
+g01234	Mexican		adjective
+g01235	Brazilian		adjective
+g01236	Canadian		adjective
+g01237	Australian		adjective
+g01238	African		adjective
+g01239	European		adjective
+g01240	Asian		adjective
+g01241	northern		adjective
+g01242	southern		adjective
+g01243	eastern		adjective
+g01244	western		adjective
+g01245	central		adjective
+g01246	upper		adjective
+g01247	lower		adjective
+g01248	outer		adjective
+g01249	inner		adjective
+g01250	distant		adjective
+g01251	electric		adjective
+g01252	electronic		adjective
+g01253	digital		adjective
+g01254	automatic		adjective
+g01255	manual		adjective
+g01256	mechanical		adjective
+g01257	wooden		adjective
+g01258	golden		adjective
+g01259	woolen		adjective
+g01260	waterproof		adjective
+g01261	fireproof		adjective
+g01262	portable		adjective
+g01263	wireless		adjective
+g01264	online		adjective
+g01265	unavailable		adjective
+g01266	booked		adjective
+g01267	reserved		adjective
+g01268	vacant		adjective
+g01269	occupied		adjective
+g01270	included		adjective
+g01271	excluded		adjective
+g01272	allowed		adjective
+g01273	forbidden		adjective
+g01274	compulsory		adjective
+g01275	optional		adjective
+g01276	mandatory		adjective
+g01277	guilty		adjective
+g01278	innocent		adjective
+g01279	poisonous		adjective
+g01280	harmful		adjective
+g01281	harmless		adjective
+g01282	toxic		adjective
+g01283	contagious		adjective
+g01284	sore	painful	adjective
+g01285	dizzy		adjective
+g01286	faint		adjective
+g01287	numb		adjective
+g01288	sunny		adjective
+g01289	rainy		adjective
+g01290	foggy		adjective
+g01291	icy		adjective
+g01292	humid		adjective
+g01293	mild		adjective
+g01294	chilly		adjective
+g01295	damp		adjective
+g01296	muggy		adjective
+g01297	hilly		adjective
+g01298	sandy		adjective
+g01299	rocky		adjective
+g01300	muddy		adjective
+g01301	dusty		adjective
+g01302	crowded		adjective
+g01303	lively		adjective
+g01304	peaceful		adjective
+g01305	urban		adjective
+g01306	rural		adjective
+g01307	wealthy		adjective
+g01308	bossy		adjective
+g01309	moody		adjective
+g01310	grumpy		adjective
+g01311	stubborn		adjective
+g01312	ambitious		adjective
+g01313	talented		adjective
+g01314	skilled		adjective
+g01315	experienced		adjective
+g01316	professional		adjective
+g01317	amateur		adjective
+g01318	formal		adjective
+g01319	casual		adjective
+g01320	elegant		adjective
+g01321	fashionable		adjective
+g01322	stylish		adjective
+g01323	tidy	the adjective, neat and in order	adjective
+g01324	messy		adjective
+g01325	neat		adjective
+g01326	comfortable		adjective
+g01327	uncomfortable		adjective
+g01328	cozy		adjective
+g01329	spacious		adjective
+g01330	cramped		adjective
+g01331	luxurious		adjective
+g01332	modest		adjective
+g01333	humble		adjective
+g01334	seldom		adverb
+g01335	ever		adverb
+g01336	recently		time
+g01337	lately		time
+g01338	eventually		adverb
+g01339	immediately		adverb
+g01340	easily		adverb
+g01341	hardly		adverb
+g01342	barely		adverb
+g01343	surely		adverb
+g01344	obviously		adverb
+g01345	basically		adverb
+g01346	generally		adverb
+g01347	especially		adverb
+g01348	entirely		adverb
+g01349	partly		adverb
+g01350	mostly		adverb
+g01351	mainly		adverb
+g01352	fully		adverb
+g01353	anywhere		adverb
+g01354	upstairs		adverb
+g01355	downstairs		adverb
+g01356	abroad		adverb
+g01357	backward		adverb
+g01358	well	the adverb, in a good way	adverb
+g01359	well	a hole dug for water	adverb
+g01360	in a hurry		adverb
+g01361	in time		adverb
+g01362	at most		adverb
+g01363	for instance		adverb
+g01364	no longer		adverb
+g01365	every night		adverb
+g01366	more or less		adverb
+g01367	so far		adverb
+g01368	by now		adverb
+g01369	up to now		adverb
+g01370	in the end		adverb
+g01371	at the moment		adverb
+g01372	just now		adverb
+g01373	long ago		adverb
+g01374	not long ago		adverb
+g01375	last month		adverb
+g01376	this morning		adverb
+g01377	this afternoon		adverb
+g01378	this evening		adverb
+g01379	last night		adverb
+g01380	tomorrow morning		adverb
+g01381	tomorrow night		adverb
+g01382	yesterday morning		adverb
+g01383	each day		adverb
+g01384	all day		adverb
+g01385	all night		adverb
+g01386	all week		adverb
+g01387	all year		adverb
+g01388	whenever		adverb
+g01389	wherever		adverb
+g01390	whoever		adverb
+g01391	somehow		adverb
+g01392	therefore		adverb
+g01393	so that		adverb
+g01394	as if		adverb
+g01395	as though		adverb
+g01396	even if		adverb
+g01397	even though		adverb
+g01398	in order to		adverb
+g01399	in spite of		adverb
+g01400	according to		adverb
+g01401	thanks to		adverb
+g01402	due to		adverb
+g01403	apart from		adverb
+g01404	towards		adverb
+g01405	upon		adverb
+g01406	besides		adverb
+g01407	beneath		adverb
+g01408	opposite		adverb
+g01409	on top of		adverb
+g01410	straight ahead		adverb
+g01411	this way		adverb
+g01412	that way		adverb
+g01413	which way		adverb
+g01414	the other way		adverb
+g01415	around here		adverb
+g01416	over there		adverb
+g01417	down there		adverb
+g01418	up there		adverb
+g01419	out there		adverb
+g01420	in here		adverb
+g01421	out here		adverb
+g01422	over here		adverb
+g01423	right there		adverb
+g01424	far away		adverb
+g01425	not far		adverb
+g01426	very far		adverb
+g01427	really close		adverb
+g01428	its		other
+g01429	mine	a place where coal or metal is dug	other
+g01430	mine	belonging to me	other
+g01431	hers		other
+g01432	ourselves		other
+g01433	the	the English definite article	other
+g01434	a	the English article, one of something	other
+g01435	an	the English article before a vowel sound	other
+g01436	such		other
+g01437	own	the adjective, belonging to oneself	other
+g01438	could		other
+g01439	might		other
+g01440	must	the English word for strong necessity	other
+g01441	shall		other
+g01442	should		other
+g01443	will	the legal document about your property	other
+g01444	will	the word that makes the future	other
+g01445	would	the English word for conditions	other
+g01446	ought to		other
+g01447	need to		other
+g01448	used to		other
+g01449	going to		other
+g01450	want to		other
+g01451	like to		other
+g01452	able to		other
+g01453	supposed to		other
+g01454	safe trip		other
+g01455	uh-oh		other
+g01456	oh dear		other
+g01457	oh well		other
+g01458	stand up		other
+g01459	let me see		other
+g01460	let me know		other
+g01461	i hope so		other
+g01462	i'm leaving		other
+g01463	i miss you		other
+g01464	i don't speak		other
+g01465	i can't		other
+g01466	i can't hear		other
+g01467	i can't see		other
+g01468	i remember		other
+g01469	i'm sure		other
+g01470	i work as		other
+g01471	i study		other
+g01472	i am allergic		other
+g01473	i am married		other
+g01474	i am single		other
+g01475	is it ok		other
+g01476	is it safe		other
+g01477	is it ready		other
+g01478	is it true		other
+g01479	is that all		other
+g01480	is anyone there		other
+g01481	can you repeat		other
+g01482	do you know		other
+g01483	do you have		other
+g01484	do you like		other
+g01485	do you want		other
+g01486	do you need		other
+g01487	how about you		other
+g01488	what is it		other
+g01489	what a pity		other
+g01490	where is		other
+g01491	where are you		other
+g01492	where am i		other
+g01493	which one		other
+g01494	whose is this		other
+g01495	go ahead		other
+g01496	help yourself		other
+g01497	how nice		other
+g01498	so what		other
+g01499	that's fine		other
+g01500	that's bad		other
+g01501	that's it		other
+g01502	that's why		other
+g01503	this is it		other
+g01504	this way please		other
+g01505	here you are		other
+g01506	here it is		other
+g01507	there it is		other
+g01508	here we go		other
+g01509	there you go		other
+g01510	not today		other
+g01511	not sure		other
+g01512	me neither		other
+g01513	you too		other
+g01514	same to you		other
+g01515	so do i		other
+g01516	neither do i		other
+g01517	i do too		other
+g01518	i don't either		other
+g01519	it's me		other
+g01520	it's you		other
+g01521	it's mine		other
+g01522	it's yours		other
+g01523	it's ok		other
+g01524	it's fine		other
+g01525	it's late		other
+g01526	it's early		other
+g01527	it's cold		other
+g01528	it's hot		other
+g01529	it's time		other
+g01530	it's easy		other
+g01531	it's difficult		other
+g01532	it's expensive		other
+g01533	it's cheap		other
+g01534	it's closed		other
+g01535	it's open		other
+g01536	it's free		other
+g01537	it's full		other
+g01538	it's empty		other
+g01539	it's delicious		other
+g01540	it's great		other
+g01541	it's terrible		other
