@@ -114,10 +114,10 @@ DEFAULTS = {
         "description": "6,400 common English words and phrases translated ahead of time into 33 languages, for translations in the answer box "
                        "without running a model: \"thank you in japanese\", \"the check please in spanish\". A word with two meanings lists both. "
                        "Built by tools/build_translate_table.py.",
-        "licence": ("Apache-2.0", "https://www.apache.org/licenses/LICENSE-2.0"),
+        "licence": ("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
         "notice": ("The English list was written by Logout. The translations are machine translations made with Tencent's Hy-MT2-30B-A3B model "
                    "(https://huggingface.co/tencent/Hy-MT2-30B-A3B-FP8, Apache-2.0), selected and checked by Logout "
-                   "(tools/build_translate_table.py); they are provided as is, without warranty."),
+                   "(tools/build_translate_table.py); they are provided as is, without warranty. This file is shared under CC0 1.0."),
     },
     "works": {
         "title": "Films and albums by person (works.sqlite)",

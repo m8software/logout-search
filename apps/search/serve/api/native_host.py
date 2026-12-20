@@ -363,9 +363,9 @@ def search_api_answer():
         def log_message(self, fmt, *args):            # search_api logs counts/timings only;
             pass                                      # stay silent anyway (stderr is not ours)
 
-    def answer(q: str, results: bool, full: bool = False, near: str | None = None) -> dict:
+    def answer(q: str, results: bool, full: bool = False, near: str | None = None, live: bool = False) -> dict:
         h = Local()
-        qs = {"q": [q]}
+        qs = {"q": [q], **({"live": ["1"]} if live else {})}
         if near:
             qs["near"] = [near]
         if not results:
@@ -383,6 +383,8 @@ def search_api_answer():
         if code != 200:
             raise RuntimeError(f"search-api {code}")
         full_body = json.loads(raw)
+        if live and not results:
+            return {"answer": full_body.get("answer")}
         _tls.stages = full_body.get("stages")             # per-stage ms, for the query log only
         return trim(full_body)
 
@@ -518,13 +520,22 @@ def handle(msg: dict, answer, info=None) -> dict:
     if len(q) < 2:
         return {"id": mid, "body": {"suggest": [], "phrases": [], "results": []}}
     full = bool(msg.get("full"))
+    live = msg.get("live") is True           # this page shows a translation as it is written
+    if live and not full and msg.get("results") is False:       # the words so far: part of a search already counted, not a search
+        try:
+            return {"id": mid, "body": answer(q, False, live=True)}
+        except Exception as e:
+            return {"id": mid, "error": type(e).__name__}
     want = full or bool(msg.get("results", True))
     kind = "full" if full else "results" if want else "suggest"
     t0 = time.monotonic()
     _tls.stages = None
     try:
-        body = (answer(q, True, True, near) if full else answer(q, want, False, near)) if near else \
-            (answer(q, True, True) if full else answer(q, want))
+        if full and live:
+            body = answer(q, True, True, near, live=True)
+        else:
+            body = (answer(q, True, True, near) if full else answer(q, want, False, near)) if near else \
+                (answer(q, True, True) if full else answer(q, want))
     except Exception as e:                            # never the query in the error
         log_query(q, kind, int((time.monotonic() - t0) * 1000), None, type(e).__name__)
         return {"id": mid, "error": type(e).__name__}

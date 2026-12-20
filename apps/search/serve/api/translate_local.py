@@ -82,7 +82,7 @@ def _kill_on_close_job(proc) -> object | None:
 
 
 class Server:
-    """One llama.cpp server, started on demand. ask() is what search_api calls; it never raises for a server that is starting."""
+    """One llama.cpp server, started on demand. stream() is what search_api's translation jobs read; it never raises for a server that is starting."""
 
     def __init__(self, binary: str, model: str, state_dir: str | None = None, popen=subprocess.Popen, clock=time.monotonic):
         self.binary, self.model = binary, model
@@ -224,20 +224,14 @@ class Server:
                 return False
             time.sleep(0.25)
 
-    def ask(self, text: str, target: str, timeout_s: float, start_budget_s: float) -> str:
-        """The translation, or "" while the server is still starting (nothing to rest: it is not a failure)."""
+    def stream(self, text: str, target: str, silence_s: float, start_budget_s: float = START_S + 5):
+        """The translation piece by piece; nothing at all when the server did not start (not a failure: nothing to rest)."""
+        import translate_answers
         if not self.wait_ready(start_budget_s):
-            return ""
-        prompt = (f"Translate the following text into {target}. Note that you should only output the translated result "
-                  f"without any additional explanation:\n\n{text}")
-        body = json.dumps({"messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": 256}).encode()
-        req = urllib.request.Request(f"{self.url}/v1/chat/completions", body,
-                                     {"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"})
-        with urllib.request.urlopen(req, timeout=timeout_s) as r:
-            out = ((json.load(r).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        with self._lock:
+            return
+        for piece in translate_answers.stream_chat(self.url, text, target, silence_s, self.key):
             self.last_used = self._clock()
-        return out
+            yield piece
 
 
 def _stop_with_engine(server: "Server") -> None:
@@ -253,6 +247,9 @@ def _stop_with_engine(server: "Server") -> None:
             return
 
         def on_term(signum, frame):  # noqa: ARG001
+            # a second SIGTERM (a service stop signals the engine, and so does the launcher) would run this again inside stop(),
+            # which then waits for its own lock for ever: the engine hung with its port closed (testbox, 2026-12-20)
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
             server.stop()
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
             os.kill(os.getpid(), signal.SIGTERM)
@@ -280,5 +277,5 @@ if __name__ == "__main__":                       # a hand check: python translat
     if s is None:
         sys.exit("set SEARCH_TRANSLATE_BIN and SEARCH_TRANSLATE_MODEL")
     t0 = time.monotonic()
-    print(s.ask(sys.argv[1], sys.argv[2], 30, 60), f"({time.monotonic() - t0:.1f} s)")
+    print("".join(s.stream(sys.argv[1], sys.argv[2], 30, 60)), f"({time.monotonic() - t0:.1f} s)")
     s.stop()

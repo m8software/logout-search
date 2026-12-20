@@ -4116,7 +4116,8 @@ def card_spelling(q: str) -> str | None:
 
 TRANSLATE_URL = os.environ.get("SEARCH_TRANSLATE_URL", "").strip().rstrip("/")      # the translation service; unset = off
 TRANSLATE_TIMEOUT_S = float(os.environ.get("SEARCH_TRANSLATE_TIMEOUT_S", "4"))
-TRANSLATE_START_WAIT_S = float(os.environ.get("SEARCH_TRANSLATE_START_WAIT_S", "8"))   # home: how long a search waits for the server to finish starting
+TRANSLATE_START_WAIT_S = float(os.environ.get("SEARCH_TRANSLATE_START_WAIT_S", "8"))   # home: how much longer a search waits, for the server to finish starting
+TRANSLATE_POLL_S = 0.3              # a page asking for the words so far (live=1) is answered this often, or as soon as they are complete
 _translate_home: list = []          # [translate_local.Server] on a home install (no service, the files instead), else []
 if not TRANSLATE_URL:
     try:
@@ -4132,6 +4133,7 @@ if TRANSLATE_TABLE and not os.path.isfile(TRANSLATE_TABLE):
     TRANSLATE_TABLE = ""
 TRANSLATE_ON = bool(TRANSLATE_URL or _translate_home or TRANSLATE_TABLE)
 TRANSLATE_MODEL_ON = bool(TRANSLATE_URL or _translate_home)
+TRANSLATE_WAIT_S = TRANSLATE_TIMEOUT_S + (TRANSLATE_START_WAIT_S if _translate_home else 0)      # a search that is not live waits this long for it
 
 
 def _table():
@@ -4152,30 +4154,24 @@ _translated: OrderedDict = OrderedDict()       # q -> answer, successes only (a 
 _translated_lock = threading.Lock()
 
 
-_translate_down_until = [0.0]       # a failed call rests the service for a minute: a hung one would cost every asker the timeout
+def _translate_stream(text: str, target: str):
+    if _translate_home:
+        return _translate_home[0].stream(text, target, 30)
+    import translate_answers
+    return translate_answers.stream_chat(TRANSLATE_URL, text, target, 20)
 
 
-def _translate_ask(text: str, target: str) -> str:
-    """One phrase through the translation service (llama.cpp's server with Hy-MT2): the prompt of the model card."""
-    if time.monotonic() < _translate_down_until[0]:
-        return ""
-    try:
-        if _translate_home:               # a still-starting home server is "", not a failure: no rest
-            return _translate_home[0].ask(text, target, TRANSLATE_TIMEOUT_S, TRANSLATE_START_WAIT_S)
-        return _translate_call(text, target)
-    except Exception:
-        _translate_down_until[0] = time.monotonic() + 60
-        raise
+_translate_jobs: list = []          # [translate_answers.Jobs], made on the first one
 
 
-def _translate_call(text: str, target: str) -> str:
-    import urllib.request
-    prompt = (f"Translate the following text into {target}. Note that you should only output the translated result "
-              f"without any additional explanation:\n\n{text}")
-    body = json.dumps({"messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": 256}).encode()
-    req = urllib.request.Request(f"{TRANSLATE_URL}/v1/chat/completions", body, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=TRANSLATE_TIMEOUT_S) as r:
-        return ((json.load(r).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+def _jobs():
+    """The translations under way. A home computer gets longer: its server may still have to start, and it may be slow."""
+    if not _translate_jobs:
+        import translate_answers
+        with _translated_lock:
+            if not _translate_jobs:
+                _translate_jobs.append(translate_answers.Jobs(_translate_stream, 90 if _translate_home else 20, 4))
+    return _translate_jobs[0]
 
 
 def translate_wanted(q: str) -> bool:
@@ -4203,10 +4199,11 @@ def translate_warm(q: str) -> None:
     _translate_home[0].warm()
 
 
-def translate_answer(q: str) -> dict | None:
+def translate_answer(q: str, live: bool = False, wait_s: float = 0.0) -> dict | None:
     """"translate thank you to spanish", "gracias in english" (translate_answers.py): asked only on a full search,
     never while typing and never stored. A text in the ready-answers table (SEARCH_TRANSLATE_TABLE) is answered from
-    it with no model call; the rest by the service (SEARCH_TRANSLATE_URL, public) or the home server. Off without any of them."""
+    it with no model call; the rest by the service (SEARCH_TRANSLATE_URL, public) or the home server. Off without any of them.
+    Waits wait_s for the model at most. live: a translation not finished by then comes as the words so far, marked pending."""
     if not TRANSLATE_ON:
         return None
     import translate_answers
@@ -4223,12 +4220,26 @@ def translate_answer(q: str) -> dict | None:
         if key in _translated:
             _translated.move_to_end(key)
             return _translated[key]
-    got = translate_answers.answer(q, known, _translate_ask if TRANSLATE_MODEL_ON else None, _table())
+    pending = []
+
+    def ask(text: str, language: str) -> str:
+        job = _jobs().start(text, language)
+        if job is None:
+            return ""
+        _jobs().wait(job, wait_s)
+        if not job.done:
+            pending.append(translate_answers.partial(job.out, text))
+            return ""
+        return job.out
+    got = translate_answers.answer(q, known, ask if TRANSLATE_MODEL_ON else None, _table())
     if got:
         with _translated_lock:
             _translated[key] = got
             while len(_translated) > 2000:
                 _translated.popitem(last=False)
+    elif pending and live:
+        text, target = translate_answers.parse(q, known)
+        return translate_answers.box(text, target, pending[0] or "…", pending=True)      # never empty: an empty box would go to the next kind of answer
     return got
 
 
@@ -7876,6 +7887,12 @@ class Handler(BaseHTTPRequestHandler):
         st = {}
         _stages.set(st)
         _stages_cpu.set({})
+        live = TRANSLATE_ON and (qs.get("live") or ["0"])[0] == "1"      # this page shows a translation as it is written
+        if live and (qs.get("results") or ["1"])[0] == "0":              # ... and is asking for the words so far, nothing else
+            ans = optional("translate", lambda: translate_answer(q, True, TRANSLATE_POLL_S), None, self.log_message)
+            return self._send(200, json.dumps({"suggest": [], "phrases": [], "results": [], "answer": ans}).encode())
+        if TRANSLATE_MODEL_ON and not _warm.get() and (qs.get("full") or ["0"])[0] == "1" and not instant_answer(q):
+            optional("translate", lambda: translate_answer(q, True), None, self.log_message)       # the model starts now, beside the search, not after it
         asked = None
         try:                                             # site:, -word, "a phrase": a route of its own, never a stored answer, never stored
             import operators
@@ -8007,7 +8024,7 @@ class Handler(BaseHTTPRequestHandler):
                     ans = instant_answer(q)
                     if not ans and fin_full and not _warm.get():   # a translation: ~0.6 s of the service's time, so only the full search asks
                         with stage("translate"):
-                            ans = optional("translate", lambda: translate_answer(q), None, self.log_message)
+                            ans = optional("translate", lambda: translate_answer(q, live, 0 if live else TRANSLATE_WAIT_S), None, self.log_message)
                     elif not fin_full and not _warm.get() and _translate_home:     # typing one on a home install: start its server now
                         optional("translate_warm", lambda: translate_warm(q), None, self.log_message)
                     ans = ans or almanac_answer(q) or state_alerts_answer(q) or word_answer(q) or cached(("answer", q.lower()), lambda: [answer(q)])[0]

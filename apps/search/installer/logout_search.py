@@ -1435,8 +1435,8 @@ def http_answer(port: int, nh):
         with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}?{urllib.parse.urlencode(qs)}", timeout=30) as r:
             return json.load(r)
 
-    def answer(q: str, results: bool, full: bool = False, near=None) -> dict:
-        qs = {"q": q}
+    def answer(q: str, results: bool, full: bool = False, near=None, live: bool = False) -> dict:
+        qs = {"q": q, **({"live": "1"} if live else {})}
         if near:
             qs["near"] = near
         if not results:

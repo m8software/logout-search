@@ -4,7 +4,8 @@ The words are translated by Hy-MT2-1.8B (Tencent, Apache-2.0; Q4_K_M GGUF on lla
 engine (SEARCH_TRANSLATE_URL). It was picked by a bake-off on 2026-12-18: 20 directions, Clef-judged, 85
 of 100 against Opus-MT's 74, and the only candidate that did Chinese, Japanese and Korean out of English; ~0.6 s a
 phrase on a 4-core desktop CPU. So it is asked only on the page's full search (full=1), never while typing, and never
-stored: an answer is built per request, like the weather.
+stored: an answer is built per request, like the weather. The model runs beside the search (Jobs), and a page that asks
+with live=1 gets its results at once and the words as they are written.
 
     parse(q, known) -> (text, target_code) or None      which words, into which language (no model call)
     answer(q, known, ask) -> the answer box, or None    ask(text, target_name) -> the model's translation
@@ -20,6 +21,8 @@ target language are answered.
 from __future__ import annotations
 
 import re
+import threading
+import time
 
 MAX_TEXT = 200
 
@@ -242,6 +245,115 @@ def answer(q: str, known, ask, table=None) -> dict | None:
         out = clean(ask(text, LANGS[target]), text)
     if out is None:
         return None
+    return box(text, target, out, ready=ready)
+
+
+def box(text: str, target: str, out: str, **marks) -> dict:
+    """The answer box. marks that are true are kept: ready (from the table), pending (the words so far, more to come)."""
     return {"answer": out, "title": f"“{text}” in {LANGS[target]}",
             "detail": "Machine translation, Hy-MT2 (Tencent, Apache 2.0)",
-            "question": "translate", "source": "Hy-MT2", "target": target, **({"ready": True} if ready else {})}
+            "question": "translate", "source": "Hy-MT2", "target": target, **{k: True for k, v in marks.items() if v}}
+
+
+def partial(out: str, text: str) -> str:
+    """The words so far, as a page may show them: one line, no opening quote or code mark, and nothing while they only
+    repeat the question (clean() gives no answer for that, and a word that appears and goes again is worse than a wait)."""
+    out = out.lstrip().lstrip("`\"“‘«").split("\n", 1)[0].strip()
+    return "" if text.lower().startswith(out.lower()) or len(out) > 4 * len(text) + 40 else out
+
+
+def stream_chat(url: str, text: str, target: str, timeout_s: float, key: str = ""):
+    """The model's reply piece by piece (llama.cpp's server, the prompt of the model card). Leaving the loop early closes the
+    connection, and the server stops generating (measured 2026-12-20). timeout_s is the longest silence, not the whole reply."""
+    import json
+    import urllib.request
+    prompt = (f"Translate the following text into {target}. Note that you should only output the translated result "
+              f"without any additional explanation:\n\n{text}")
+    body = json.dumps({"messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": 256, "stream": True}).encode()
+    head = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})}
+    with urllib.request.urlopen(urllib.request.Request(f"{url}/v1/chat/completions", body, head), timeout=timeout_s) as r:
+        for line in r:
+            if not line.startswith(b"data: {"):
+                continue
+            d = json.loads(line[6:])
+            if d.get("error"):
+                raise RuntimeError("the translation server reported an error")
+            piece = ((d.get("choices") or [{}])[0].get("delta") or {}).get("content")
+            if piece:
+                yield piece
+
+
+class Job:
+    """One translation under way: the text so far, and whether it is finished. `out` is "" when it failed."""
+
+    def __init__(self, clock):
+        self.out, self.done, self.ended = "", False, 0.0
+        self.asked = clock()                    # when someone last asked for it
+        self.finished = threading.Event()
+
+
+class Jobs:
+    """Translations run beside the search, one job per text and language however many ask. stream(text, target) yields
+    the pieces. A job nobody has asked about for ABANDON_S is dropped, so a closed page does not hold the one-at-a-time model;
+    a finished one is kept KEEP_S for the page that is still asking (a failed one too: it is not started again at once).
+    A failure rests the model for REST_S: a server that is down would cost every asker the wait. Running out of total_s is
+    slowness, not a failure, and rests nothing (before 2026-12-20 one long sentence turned translation off for everyone)."""
+    ABANDON_S, KEEP_S, REST_S = 10.0, 60.0, 60.0
+
+    def __init__(self, stream, total_s: float, most: int, clock=time.monotonic):
+        self.stream, self.total_s, self.most, self.clock = stream, total_s, most, clock
+        self.jobs: dict = {}
+        self.lock = threading.Lock()
+        self.down_until = 0.0
+
+    def start(self, text: str, target: str) -> Job | None:
+        """The job for this text, begun now unless it is known; None while the model rests or enough are waiting."""
+        now, key = self.clock(), (text, target)
+        with self.lock:
+            for k in [k for k, j in self.jobs.items() if j.done and now - j.ended > self.KEEP_S]:
+                del self.jobs[k]
+            job = self.jobs.get(key)
+            if job is not None:
+                job.asked = now
+                return job
+            if now < self.down_until or sum(not j.done for j in self.jobs.values()) >= self.most:
+                return None
+            job = self.jobs[key] = Job(self.clock)
+        threading.Thread(target=self._run, args=(key, job), name="translate", daemon=True).start()
+        return job
+
+    def wait(self, job: Job, wait_s: float) -> None:
+        """Until the job is finished, wait_s at most."""
+        job.finished.wait(wait_s)
+        job.asked = self.clock()
+
+    def _run(self, key, job: Job) -> None:
+        end, keep, whole = self.clock() + self.total_s, True, False
+        pieces = None
+        try:
+            pieces = self.stream(*key)
+            for piece in pieces:
+                job.out += piece
+                now = self.clock()
+                if now > end:
+                    break
+                if now - job.asked > self.ABANDON_S:
+                    keep = False
+                    break
+            else:
+                whole = True
+        except Exception as e:  # noqa: BLE001          the kind only: the text is a search
+            import sys
+            print(f"translation failed: {type(e).__name__}", file=sys.stderr, flush=True)
+            with self.lock:
+                self.down_until = self.clock() + self.REST_S
+        finally:
+            if pieces is not None and hasattr(pieces, "close"):
+                pieces.close()
+            with self.lock:
+                if not whole:
+                    job.out = ""                # half a sentence is not a translation
+                job.ended, job.done = self.clock(), True
+                if not keep:
+                    self.jobs.pop(key, None)
+            job.finished.set()
